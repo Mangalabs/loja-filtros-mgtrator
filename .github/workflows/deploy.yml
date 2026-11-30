@@ -21,9 +21,23 @@ jobs:
           port: ${{ secrets.PORT }}
 
           script: |
+            set -eu
+
             cd /home/debian/loja-filtros-mgtrator
 
-            git pull origin main
+            if ! git diff --quiet -- backend/package-lock.json; then
+              git stash push \
+                -m "automatic pre-deploy package-lock backup" \
+                -- backend/package-lock.json
+            fi
+
+            if ! git diff --quiet || ! git diff --cached --quiet; then
+              echo "Deploy bloqueado: existem outras alteracoes rastreadas no servidor."
+              git status --short
+              exit 1
+            fi
+
+            git pull --ff-only origin main
 
             docker compose down
 
