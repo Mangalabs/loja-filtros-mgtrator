@@ -25,10 +25,14 @@ jobs:
 
             cd /home/debian/loja-filtros-mgtrator
 
-            if ! git diff --quiet -- backend/package-lock.json; then
+            if ! git diff --quiet -- \
+              backend/package-lock.json \
+              backend/knexfile.cjs; then
               git stash push \
-                -m "automatic pre-deploy package-lock backup" \
-                -- backend/package-lock.json
+                -m "automatic pre-deploy tracked files backup" \
+                -- \
+                backend/package-lock.json \
+                backend/knexfile.cjs
             fi
 
             if ! git diff --quiet || ! git diff --cached --quiet; then
