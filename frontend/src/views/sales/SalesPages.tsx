@@ -115,8 +115,11 @@ function usePendingSaleAction() {
   return { pendingAction, runPendingAction }
 }
 
-type ShippingOrderStatusFilter = ShippingOrder['status'] | 'ALL'
-type PickupReservationStatusFilter = PickupReservation['status'] | 'ALL'
+type ShippingOrderStatusFilter = ShippingOrder['status'] | 'ALL' | 'OPEN'
+type PickupReservationStatusFilter =
+  | PickupReservation['status']
+  | 'ALL'
+  | 'OPEN'
 
 type PickupReservationDraftItem = {
   productId: string
@@ -126,9 +129,10 @@ type PickupReservationDraftItem = {
 export type SalePaymentDraft = {
   paymentMethodId: string
   amount: string
+  paymentDate: string
 }
 
-type SalePaymentInstallmentDraft = {
+export type SalePaymentInstallmentDraft = {
   position: number
   dueDate: string
   amount: string
@@ -143,6 +147,12 @@ export type SaleDraftInput = {
   paymentMethodId?: string
   payments: Array<{
     paymentMethodId: string
+    amount: number
+    paymentDate: string | null
+  }>
+  paymentInstallments?: Array<{
+    position: number
+    dueDate: string
     amount: number
   }>
   items: Array<{
@@ -1507,6 +1517,7 @@ function emptySalePayment(): SalePaymentDraft {
   return {
     paymentMethodId: '',
     amount: '',
+    paymentDate: saleTodayInputDate(),
   }
 }
 
@@ -1595,6 +1606,19 @@ export function PaymentSplitFields({
               type='number'
               value={payment.amount}
             />
+            <TextField
+              disabled={disabled}
+              label='Data do pagamento'
+              name={`${fieldPrefix}PaymentDate`}
+              onChange={(event) =>
+                updatePayment(index, { paymentDate: event.target.value })
+              }
+              required
+              size='small'
+              slotProps={{ inputLabel: { shrink: true } }}
+              type='date'
+              value={payment.paymentDate}
+            />
             {payments.length > 1 ? (
               <TableActionButton
                 disabled={disabled}
@@ -1634,6 +1658,7 @@ function salePaymentPayloads(
 
   return filledPayments.map((payment) => ({
     paymentMethodId: payment.paymentMethodId,
+    paymentDate: payment.paymentDate || null,
     amount: usesSinglePaymentTotal
       ? Number(totalAmount.toFixed(2))
       : moneyInputValue(payment.amount),
@@ -1651,7 +1676,7 @@ function salePaymentDraftTotal(
   )
 }
 
-function saleInstallmentPaymentAmount(
+export function saleInstallmentPaymentAmount(
   payments: SalePaymentDraft[],
   totalAmount: number,
   paymentMethods: PaymentMethod[],
@@ -1695,7 +1720,7 @@ function buildSalePaymentInstallments(
   }))
 }
 
-function syncSalePaymentInstallments(
+export function syncSalePaymentInstallments(
   currentInstallments: SalePaymentInstallmentDraft[],
   count: number,
   firstDueDate: string,
@@ -1720,7 +1745,7 @@ function syncSalePaymentInstallments(
   }))
 }
 
-function updateSalePaymentInstallment(
+export function updateSalePaymentInstallment(
   installments: SalePaymentInstallmentDraft[],
   index: number,
   changes: Partial<SalePaymentInstallmentDraft>,
@@ -1730,7 +1755,7 @@ function updateSalePaymentInstallment(
   )
 }
 
-function salePaymentInstallmentTotal(
+export function salePaymentInstallmentTotal(
   installments: SalePaymentInstallmentDraft[],
 ) {
   return Number(
@@ -1743,7 +1768,7 @@ function salePaymentInstallmentTotal(
   )
 }
 
-function normalizeSalePaymentInstallmentCount(count: number) {
+export function normalizeSalePaymentInstallmentCount(count: number) {
   return Math.max(Math.min(Math.trunc(count || 1), 24), 1)
 }
 
@@ -1754,7 +1779,7 @@ function salePaymentInstallmentDueDate(firstDueDate: string, index: number) {
   return date.toLocaleDateString('en-CA')
 }
 
-function saleTodayInputDate() {
+export function saleTodayInputDate() {
   return new Date().toLocaleDateString('en-CA')
 }
 
@@ -1820,6 +1845,7 @@ export function ShippingOrdersPage({
         fiscalDocuments,
         fiscalStatus: fiscalStatusFilter,
         paymentMethodId,
+        sales,
         search,
         status: statusFilter,
       }),
@@ -1828,6 +1854,7 @@ export function ShippingOrdersPage({
       fiscalStatusFilter,
       orders,
       paymentMethodId,
+      sales,
       search,
       statusFilter,
     ],
@@ -1950,7 +1977,7 @@ export function ShippingOrdersPage({
               header: 'Cliente',
               render: (order) => (
                 <>
-                  <strong>{order.clientName}</strong>
+                  <strong>{shippingOrderClientName(sales, order)}</strong>
                   <InlineNote>{order.items.length} item(ns)</InlineNote>
                 </>
               ),
@@ -1962,7 +1989,12 @@ export function ShippingOrdersPage({
             },
             {
               header: 'Status',
-              render: (order) => <ShippingOrderStatusSummary order={order} />,
+              render: (order) => (
+                <ShippingOrderStatusSummary
+                  order={order}
+                  sale={shippingOrderSale(sales, order)}
+                />
+              ),
             },
             {
               align: 'right',
@@ -2601,6 +2633,10 @@ function shippingOrderSale(sales: Sale[], order: ShippingOrder) {
     : undefined
 }
 
+function shippingOrderClientName(sales: Sale[], order: ShippingOrder) {
+  return shippingOrderSale(sales, order)?.clientName ?? order.clientName
+}
+
 function shippingOrderFiscalDocument(
   fiscalDocuments: FiscalDocument[],
   order: ShippingOrder,
@@ -2729,6 +2765,7 @@ export function PickupReservationsPage({
       filterPickupReservations(reservations, {
         fiscalDocuments,
         fiscalStatus: reservationFiscalStatusFilter,
+        sales,
         search: reservationSearch,
         status: reservationStatusFilter,
       }),
@@ -2738,6 +2775,7 @@ export function PickupReservationsPage({
       reservationSearch,
       reservationStatusFilter,
       reservations,
+      sales,
     ],
   )
   const { pagination, visibleItems } = usePaginatedRows<PickupReservation>(
@@ -2995,7 +3033,9 @@ export function PickupReservationsPage({
               header: 'Cliente',
               render: (reservation) => (
                 <>
-                  <strong>{reservation.clientName}</strong>
+                  <strong>
+                    {pickupReservationClientName(sales, reservation)}
+                  </strong>
                   <InlineNote>{reservation.items.length} item(ns)</InlineNote>
                 </>
               ),
@@ -3010,7 +3050,10 @@ export function PickupReservationsPage({
             {
               header: 'Status',
               render: (reservation) => (
-                <PickupReservationStatusSummary reservation={reservation} />
+                <PickupReservationStatusSummary
+                  reservation={reservation}
+                  sale={pickupReservationSale(sales, reservation)}
+                />
               ),
             },
             {
@@ -3093,7 +3136,17 @@ export function PickupReservationsPage({
   )
 }
 
-function ShippingOrderStatusSummary({ order }: { order: ShippingOrder }) {
+function ShippingOrderStatusSummary({
+  order,
+  sale,
+}: {
+  order: ShippingOrder
+  sale?: Sale
+}) {
+  if (order.status === 'COMPLETED' && sale) {
+    return <DirectSaleStatus sale={sale} />
+  }
+
   return (
     <ActionStack>
       <StatusChip
@@ -3109,9 +3162,15 @@ function ShippingOrderStatusSummary({ order }: { order: ShippingOrder }) {
 
 function PickupReservationStatusSummary({
   reservation,
+  sale,
 }: {
   reservation: PickupReservation
+  sale?: Sale
 }) {
+  if (reservation.status === 'COMPLETED' && sale) {
+    return <DirectSaleStatus sale={sale} />
+  }
+
   return (
     <ActionStack>
       <StatusChip
@@ -3511,6 +3570,16 @@ function pickupReservationSale(sales: Sale[], reservation: PickupReservation) {
     : undefined
 }
 
+function pickupReservationClientName(
+  sales: Sale[],
+  reservation: PickupReservation,
+) {
+  return (
+    pickupReservationSale(sales, reservation)?.clientName ??
+    reservation.clientName
+  )
+}
+
 function pickupReservationFiscalDocument(
   fiscalDocuments: FiscalDocument[],
   reservation: PickupReservation,
@@ -3556,6 +3625,7 @@ const pickupReservationStatusFilterOptions: Array<{
 }> = [
   { label: 'Todas', value: 'ALL' },
   { label: 'Reservadas', value: 'RESERVED' },
+  { label: 'Abertas para correção', value: 'OPEN' },
   { label: 'Vendas concluídas', value: 'COMPLETED' },
   { label: 'Canceladas', value: 'CANCELLED' },
 ]
@@ -3565,6 +3635,7 @@ function filterPickupReservations(
   filters: {
     fiscalDocuments: FiscalDocument[]
     fiscalStatus: DirectSaleFiscalFilter
+    sales: Sale[]
     search: string
     status: PickupReservationStatusFilter
   },
@@ -3572,23 +3643,50 @@ function filterPickupReservations(
   const normalizedSearch = normalizePickupReservationSearchText(filters.search)
 
   return reservations.filter((reservation) => {
-    const matchesStatus =
-      filters.status === 'ALL' || reservation.status === filters.status
+    const sale = pickupReservationSale(filters.sales, reservation)
+    const matchesStatus = pickupReservationMatchesStatus(
+      reservation,
+      sale,
+      filters.status,
+    )
     const matchesFiscalStatus = directSaleMatchesFiscalStatus(
       pickupReservationFiscalDocument(filters.fiscalDocuments, reservation),
       filters.fiscalStatus,
     )
     const matchesSearch =
       !normalizedSearch ||
-      pickupReservationSearchText(reservation).includes(normalizedSearch)
+      pickupReservationSearchText(
+        reservation,
+        sale,
+      ).includes(normalizedSearch)
 
     return matchesStatus && matchesFiscalStatus && matchesSearch
   })
 }
 
-function pickupReservationSearchText(reservation: PickupReservation) {
+function pickupReservationMatchesStatus(
+  reservation: PickupReservation,
+  sale: Sale | undefined,
+  status: PickupReservationStatusFilter,
+) {
+  if (status === 'ALL') {
+    return true
+  }
+
+  if (reservation.status === 'COMPLETED' && sale) {
+    return sale.status === status
+  }
+
+  return reservation.status === status
+}
+
+function pickupReservationSearchText(
+  reservation: PickupReservation,
+  sale?: Sale,
+) {
   return normalizePickupReservationSearchText(
     [
+      sale?.clientName,
       reservation.clientName,
       reservation.clientPhone,
       reservation.saleId,
@@ -3630,6 +3728,7 @@ const shippingOrderStatusFilterOptions: Array<{
   { label: 'Aguardando fechamento', value: 'QUOTED' },
   { label: 'Itens reservados', value: 'APPROVED' },
   { label: 'Prontos para finalizar', value: 'SEPARATED' },
+  { label: 'Abertas para correção', value: 'OPEN' },
   { label: 'Vendas concluídas', value: 'COMPLETED' },
   { label: 'Cancelados', value: 'CANCELLED' },
 ]
@@ -3640,6 +3739,7 @@ function filterShippingOrders(
     fiscalDocuments: FiscalDocument[]
     fiscalStatus: DirectSaleFiscalFilter
     paymentMethodId: string
+    sales: Sale[]
     search: string
     status: ShippingOrderStatusFilter
   },
@@ -3647,8 +3747,12 @@ function filterShippingOrders(
   const normalizedSearch = normalizeShippingOrderSearchText(filters.search)
 
   return orders.filter((order) => {
-    const matchesStatus =
-      filters.status === 'ALL' || order.status === filters.status
+    const sale = shippingOrderSale(filters.sales, order)
+    const matchesStatus = shippingOrderMatchesStatus(
+      order,
+      sale,
+      filters.status,
+    )
     const matchesFiscalStatus = directSaleMatchesFiscalStatus(
       shippingOrderFiscalDocument(filters.fiscalDocuments, order),
       filters.fiscalStatus,
@@ -3661,7 +3765,10 @@ function filterShippingOrders(
       )
     const matchesSearch =
       !normalizedSearch ||
-      shippingOrderSearchText(order).includes(normalizedSearch)
+      shippingOrderSearchText(
+        order,
+        sale,
+      ).includes(normalizedSearch)
 
     return (
       matchesStatus && matchesFiscalStatus && matchesPayment && matchesSearch
@@ -3669,9 +3776,26 @@ function filterShippingOrders(
   })
 }
 
-function shippingOrderSearchText(order: ShippingOrder) {
+function shippingOrderMatchesStatus(
+  order: ShippingOrder,
+  sale: Sale | undefined,
+  status: ShippingOrderStatusFilter,
+) {
+  if (status === 'ALL') {
+    return true
+  }
+
+  if (order.status === 'COMPLETED' && sale) {
+    return sale.status === status
+  }
+
+  return order.status === status
+}
+
+function shippingOrderSearchText(order: ShippingOrder, sale?: Sale) {
   return normalizeShippingOrderSearchText(
     [
+      sale?.clientName,
       order.clientName,
       order.clientPhone,
       order.quoteId ? 'orçamento' : '',

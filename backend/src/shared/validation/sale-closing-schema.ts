@@ -4,6 +4,10 @@ const salePaymentSchema = z
   .object({
     paymentMethodId: z.uuid(),
     amount: z.coerce.number().positive(),
+    paymentDate: z
+      .union([z.iso.date(), z.literal(''), z.null()])
+      .transform((value) => value || null)
+      .optional(),
   })
   .strict()
 

@@ -28,6 +28,7 @@ export type SaleUpdateInput = Omit<SaleInput, "items"> & {
 export type SalePaymentInput = {
   paymentMethodId: string;
   amount: number;
+  paymentDate?: string | null;
 };
 
 export type SalePaymentInstallmentInput = {
@@ -84,6 +85,7 @@ export type SalePayment = {
   paymentMethodCode: string;
   paymentMethodName: string;
   amount: string;
+  paymentDate?: string | null;
 };
 
 export type SalePaymentInstallment = {
@@ -637,13 +639,18 @@ export async function updateSaleCommercialDetails(
   const effectivePayments: SalePaymentInput[] =
     input.payments ??
     (await transaction("sale_payments")
-      .select("payment_method_id as paymentMethodId", "amount")
+      .select(
+        "payment_method_id as paymentMethodId",
+        "amount",
+        transaction.raw("payment_date::text as ??", ["paymentDate"]),
+      )
       .where("sale_id", saleId)
       .orderBy("id", "asc")
       .then((payments) =>
         payments.map((payment) => ({
           paymentMethodId: payment.paymentMethodId,
           amount: Number(payment.amount),
+          paymentDate: payment.paymentDate,
         })),
       ));
   const paymentMethodCodes = await salePaymentMethodCodes(
@@ -663,14 +670,14 @@ export async function updateSaleCommercialDetails(
   });
 
   if (input.payments) {
-    await transaction("sale_payments").where("sale_id", saleId).delete();
-    await transaction("sale_payments").insert(
-      input.payments.map((payment) => ({
-        sale_id: saleId,
-        payment_method_id: payment.paymentMethodId,
-        amount: payment.amount,
-      })),
+    const replacementPayments = await salePaymentReplacementRows(
+      transaction,
+      saleId,
+      input.payments,
     );
+
+    await transaction("sale_payments").where("sale_id", saleId).delete();
+    await transaction("sale_payments").insert(replacementPayments);
   }
 
   await transaction("sale_payment_installments")
@@ -754,14 +761,14 @@ export async function updateOpenSaleDetails(
     })),
   );
 
-  await transaction("sale_payments").where("sale_id", saleId).delete();
-  await transaction("sale_payments").insert(
-    payments.map((payment) => ({
-      sale_id: saleId,
-      payment_method_id: payment.paymentMethodId,
-      amount: payment.amount,
-    })),
+  const replacementPayments = await salePaymentReplacementRows(
+    transaction,
+    saleId,
+    payments,
   );
+
+  await transaction("sale_payments").where("sale_id", saleId).delete();
+  await transaction("sale_payments").insert(replacementPayments);
 
   await transaction("sale_payment_installments").where("sale_id", saleId).delete();
 
@@ -879,6 +886,7 @@ export async function insertSale(
       sale_id: created.id,
       payment_method_id: payment.paymentMethodId,
       amount: payment.amount,
+      payment_date: payment.paymentDate ?? transaction.raw("current_date"),
     })),
   );
 
@@ -975,6 +983,7 @@ async function withSaleItems(
       "payment_methods.code as paymentMethodCode",
       "payment_methods.name as paymentMethodName",
       "sale_payments.amount",
+      database.raw("sale_payments.payment_date::text as ??", ["paymentDate"]),
     ])
     .whereIn("sale_payments.sale_id", saleIds)
     .orderBy("payment_methods.name", "asc");
@@ -1151,6 +1160,49 @@ function salePaymentSummary(payments: SalePayment[]) {
   }
 
   return payments.map((payment) => payment.paymentMethodName).join(" + ");
+}
+
+async function salePaymentReplacementRows(
+  transaction: Knex.Transaction,
+  saleId: string,
+  payments: SalePaymentInput[],
+) {
+  const existingPayments = await transaction("sale_payments")
+    .select<Array<{ paymentMethodId: string; paymentDate: string | null }>>([
+      "payment_method_id as paymentMethodId",
+      transaction.raw("payment_date::text as ??", ["paymentDate"]),
+    ])
+    .where("sale_id", saleId)
+    .orderBy("id", "asc");
+  const usedExistingIndexes = new Set<number>();
+
+  return payments.map((payment, index) => {
+    const samePosition = existingPayments[index];
+    const existingIndex =
+      samePosition?.paymentMethodId === payment.paymentMethodId &&
+      !usedExistingIndexes.has(index)
+        ? index
+        : existingPayments.findIndex(
+            (existingPayment, existingPaymentIndex) =>
+              !usedExistingIndexes.has(existingPaymentIndex) &&
+              existingPayment.paymentMethodId === payment.paymentMethodId,
+          );
+    const existingPayment = existingPayments[existingIndex];
+
+    if (existingIndex >= 0) {
+      usedExistingIndexes.add(existingIndex);
+    }
+
+    return {
+      sale_id: saleId,
+      payment_method_id: payment.paymentMethodId,
+      amount: payment.amount,
+      payment_date:
+        payment.paymentDate ??
+        existingPayment?.paymentDate ??
+        transaction.raw("current_date"),
+    };
+  });
 }
 
 function saleItemReturns(returns: SaleItemReturnRow[], saleItemId: string) {

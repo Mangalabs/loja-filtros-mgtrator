@@ -391,22 +391,32 @@ export async function updateOpenSale(
 
     const totalAmount = Number((subtotalAmount - discountAmount).toFixed(2));
     const payments = normalizeSalePayments(input, totalAmount);
+    const paymentMethods: Array<{ id: string; code: string; name: string }> = [];
 
     for (const payment of payments) {
-      if (
-        !(await activePaymentMethodExists(
-          transaction,
-          payment.paymentMethodId,
-        ))
-      ) {
+      const paymentMethod = await findActivePaymentMethod(
+        transaction,
+        payment.paymentMethodId,
+      );
+
+      if (!paymentMethod) {
         throw new AppError("Forma de pagamento informada nao disponivel.", 422);
       }
+
+      paymentMethods.push(paymentMethod);
     }
+
+    const paymentInstallments = normalizeCommercialSaleInstallments(
+      input.paymentInstallments,
+      payments,
+      paymentMethods,
+      input.billingIssueDate,
+    );
 
     return updateOpenSaleDetails(
       transaction,
       id,
-      { ...input, payments },
+      { ...input, payments, paymentInstallments },
       updatedByUserId,
       saleItems,
       subtotalAmount,

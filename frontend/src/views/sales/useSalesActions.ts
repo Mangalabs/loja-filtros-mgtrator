@@ -644,10 +644,14 @@ function formSalePayments(form: FormData, prefix: string, totalAmount: number) {
   const amounts = form
     .getAll(`${prefix}PaymentAmount`)
     .map((value) => String(value).trim());
+  const paymentDates = form
+    .getAll(`${prefix}PaymentDate`)
+    .map((value) => String(value).trim());
   const usesSinglePaymentTotal = methodIds.length === 1 && !amounts[0];
 
   return methodIds.map((paymentMethodId, index) => ({
     paymentMethodId,
+    paymentDate: paymentDates[index] || null,
     amount: usesSinglePaymentTotal
       ? Number(totalAmount.toFixed(2))
       : Number(amounts[index] || 0),

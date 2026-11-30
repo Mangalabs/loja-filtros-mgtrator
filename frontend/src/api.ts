@@ -479,6 +479,7 @@ export type Sale = {
     paymentMethodCode: string;
     paymentMethodName: string;
     amount: string;
+    paymentDate?: string | null;
   }>;
   paymentInstallments: Array<{
     id: string;

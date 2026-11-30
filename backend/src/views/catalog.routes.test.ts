@@ -263,6 +263,7 @@ type Sale = {
     paymentMethodCode: string;
     paymentMethodName: string;
     amount: string;
+    paymentDate: string | null;
   }>;
   paymentInstallments: Array<{
     id: string;
@@ -2632,7 +2633,13 @@ describe("catalog routes", () => {
           { productId: product.body.data?.id, quantity: 1 },
           { productId: removedProduct.body.data?.id, quantity: 1 },
         ],
-        payments: [{ paymentMethodId: paymentMethod.id, amount: 230 }],
+        payments: [
+          {
+            paymentMethodId: paymentMethod.id,
+            amount: 230,
+            paymentDate: "2026-08-10",
+          },
+        ],
       },
     });
     const reopened = await request<Sale>(`/sales/${sale.body.data?.id}/reopen`, {
@@ -2645,6 +2652,23 @@ describe("catalog routes", () => {
         body: { documentType: "NFE" },
       },
     );
+    const invalidInstallments = await request(
+      `/sales/${sale.body.data?.id}`,
+      {
+        method: "PUT",
+        body: {
+          clientId: client.body.data?.id,
+          items: [{ productId: product.body.data?.id, quantity: 1 }],
+          payments: [{ paymentMethodId: paymentMethod.id, amount: 150 }],
+          billingIssueDate: "2026-08-11",
+          billingDueDate: "2026-08-25",
+          paymentInstallments: [
+            { position: 1, dueDate: "2026-08-25", amount: 50 },
+            { position: 2, dueDate: "2026-09-25", amount: 50 },
+          ],
+        },
+      },
+    );
     const updated = await request<Sale>(
       `/sales/${sale.body.data?.id}`,
       {
@@ -2655,6 +2679,10 @@ describe("catalog routes", () => {
           payments: [{ paymentMethodId: paymentMethod.id, amount: 150 }],
           billingIssueDate: "2026-08-11",
           billingDueDate: "2026-08-25",
+          paymentInstallments: [
+            { position: 1, dueDate: "2026-08-25", amount: 75 },
+            { position: 2, dueDate: "2026-09-25", amount: 75 },
+          ],
         },
       },
     );
@@ -2676,11 +2704,28 @@ describe("catalog routes", () => {
       fiscalWhileOpen.body.message,
       "Conclua a venda antes de gerar previa de NF-e.",
     );
+    assert.equal(invalidInstallments.status, 422);
+    assert.equal(
+      invalidInstallments.body.message,
+      "Total das parcelas deve ser igual ao total faturado por boleto ou credito.",
+    );
     assert.equal(updated.status, 200);
     assert.equal(updated.body.data?.status, "OPEN");
     assert.equal(updated.body.data?.items.length, 1);
     assert.equal(updated.body.data?.totalAmount, "150.00");
+    assert.equal(updated.body.data?.payments[0]?.paymentDate, "2026-08-10");
     assert.ok(updated.body.data?.billingDueDate?.startsWith("2026-08-25"));
+    assert.deepEqual(
+      updated.body.data?.paymentInstallments.map((installment) => ({
+        amount: installment.amount,
+        dueDate: installment.dueDate.slice(0, 10),
+        position: installment.position,
+      })),
+      [
+        { amount: "75.00", dueDate: "2026-08-25", position: 1 },
+        { amount: "75.00", dueDate: "2026-09-25", position: 2 },
+      ],
+    );
     assert.equal(keptProduct.body.data?.currentStock, "1.000");
     assert.equal(productRemovedFromSale.body.data?.currentStock, "2.000");
     assert.equal(completed.status, 200);
@@ -3321,6 +3366,7 @@ describe("catalog routes", () => {
           paymentMethodCode: "PIX",
           paymentMethodName: "PIX",
           amount: "60.00",
+          paymentDate: "2026-07-08",
         },
         {
           id: "sale-payment-2",
@@ -3428,6 +3474,8 @@ describe("catalog routes", () => {
     assert.match(html, /65900-000/);
     assert.doesNotMatch(html, />Filtro teste</);
     assert.match(html, /Forma de pagamento/);
+    assert.match(html, /Data do pagamento/);
+    assert.match(html, /08\/07\/2026/);
     assert.match(html, /Cartao de credito/);
     assert.match(html, /Parcelas \/ vencimentos/);
     assert.match(html, /001/);

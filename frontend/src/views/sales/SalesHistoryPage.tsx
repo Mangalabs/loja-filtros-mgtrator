@@ -727,7 +727,9 @@ export function SaleCommercialDetailsForm({
       </strong>
       <div className='grid gap-2'>
         {payments.map((payment, index) => (
-          <div className='grid gap-2 sm:grid-cols-[1fr_120px_auto]' key={index}>
+          <div
+            className='grid gap-2 sm:grid-cols-[minmax(150px,1fr)_120px_150px_auto]'
+            key={index}>
             <TextField
               label={`Pagamento ${index + 1}`}
               name='saleCommercialPaymentMethodId'
@@ -767,6 +769,22 @@ export function SaleCommercialDetailsForm({
               type='number'
               value={payment.amount}
             />
+            <TextField
+              label='Data do pagamento'
+              name='saleCommercialPaymentDate'
+              onChange={(event) =>
+                setPayments((currentPayments) =>
+                  updateSaleCommercialPayment(currentPayments, index, {
+                    paymentDate: event.target.value,
+                  }),
+                )
+              }
+              required
+              size='small'
+              slotProps={{ inputLabel: { shrink: true } }}
+              type='date'
+              value={payment.paymentDate}
+            />
             {payments.length > 1 ? (
               <Button
                 color='inherit'
@@ -792,7 +810,11 @@ export function SaleCommercialDetailsForm({
             onClick={() =>
               setPayments((currentPayments) => [
                 ...currentPayments,
-                { amount: '', paymentMethodId: '' },
+                {
+                  amount: '',
+                  paymentMethodId: '',
+                  paymentDate: todayInputDate(),
+                },
               ])
             }>
             Adicionar forma
@@ -1050,6 +1072,7 @@ function saleInstallmentDueDate(firstDueDate: string, index: number) {
 type SaleCommercialPaymentDraft = {
   amount: string
   paymentMethodId: string
+  paymentDate: string
 }
 
 function saleCommercialPaymentDrafts(sale: Sale): SaleCommercialPaymentDraft[] {
@@ -1059,8 +1082,16 @@ function saleCommercialPaymentDrafts(sale: Sale): SaleCommercialPaymentDraft[] {
     ? payments.map((payment) => ({
         amount: String(payment.amount),
         paymentMethodId: payment.paymentMethodId,
+        paymentDate:
+          payment.paymentDate?.slice(0, 10) ?? sale.createdAt.slice(0, 10),
       }))
-    : [{ amount: String(sale.totalAmount), paymentMethodId: '' }]
+    : [
+        {
+          amount: String(sale.totalAmount),
+          paymentMethodId: '',
+          paymentDate: sale.createdAt.slice(0, 10),
+        },
+      ]
 }
 
 function updateSaleCommercialPayment(
@@ -1161,7 +1192,7 @@ function buildSalesHistoryRows({
       const sale = findSale(sales, order.saleId)
 
       return {
-        clientName: order.clientName,
+        clientName: sale?.clientName ?? order.clientName,
         completedAt: order.completedAt ?? order.createdAt,
         fiscalDocument: findFiscalDocument(
           fiscalDocuments,
@@ -1187,7 +1218,7 @@ function buildSalesHistoryRows({
       const sale = findSale(sales, reservation.saleId)
 
       return {
-        clientName: reservation.clientName,
+        clientName: sale?.clientName ?? reservation.clientName,
         completedAt: reservation.completedAt ?? reservation.createdAt,
         fiscalDocument: findFiscalDocument(
           fiscalDocuments,

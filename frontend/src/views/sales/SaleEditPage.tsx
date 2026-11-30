@@ -24,8 +24,15 @@ import {
   positiveWholeNumberInputProps,
 } from '../../utils/numericInput'
 import {
+  normalizeSalePaymentInstallmentCount,
   PaymentSplitFields,
+  saleInstallmentPaymentAmount,
+  salePaymentInstallmentTotal,
+  saleTodayInputDate,
+  syncSalePaymentInstallments,
+  updateSalePaymentInstallment,
   type SaleDraftInput,
+  type SalePaymentInstallmentDraft,
   type SalePaymentDraft,
 } from './SalesPages'
 import { salePaymentsAllowBilling } from './saleBilling'
@@ -73,8 +80,28 @@ export function SaleEditPage({
       ? sale.payments.map((payment) => ({
           amount: payment.amount,
           paymentMethodId: payment.paymentMethodId,
+          paymentDate:
+            payment.paymentDate?.slice(0, 10) ?? sale.createdAt.slice(0, 10),
         }))
-      : [{ amount: sale.totalAmount, paymentMethodId: '' }],
+      : [
+          {
+            amount: sale.totalAmount,
+            paymentMethodId: '',
+            paymentDate: sale.createdAt.slice(0, 10),
+          },
+        ],
+  )
+  const [installmentCount, setInstallmentCount] = useState(
+    Math.max(sale.paymentInstallments.length, 1),
+  )
+  const [paymentInstallments, setPaymentInstallments] = useState<
+    SalePaymentInstallmentDraft[]
+  >(
+    sale.paymentInstallments.map((installment) => ({
+      amount: installment.amount,
+      dueDate: installment.dueDate.slice(0, 10),
+      position: installment.position,
+    })),
   )
   const [items, setItems] = useState<SaleEditItemDraft[]>(
     sale.items.map((item) => ({
@@ -119,6 +146,13 @@ export function SaleEditPage({
       Number(item.quantity || 0) * moneyInputValue(item.unitPrice),
   )
   const saleAllowsBilling = salePaymentsAllowBilling(paymentMethods, payments)
+  const installmentPaymentAmount = saleAllowsBilling
+    ? saleInstallmentPaymentAmount(payments, saleTotal, paymentMethods)
+    : 0
+  const installmentTotal = salePaymentInstallmentTotal(paymentInstallments)
+  const hasInstallmentDifference =
+    saleAllowsBilling &&
+    Math.abs(installmentPaymentAmount - installmentTotal) >= 0.01
 
   useEffect(() => {
     setClientId(sale.clientId ?? '')
@@ -132,8 +166,24 @@ export function SaleEditPage({
         ? sale.payments.map((payment) => ({
             amount: payment.amount,
             paymentMethodId: payment.paymentMethodId,
+            paymentDate:
+              payment.paymentDate?.slice(0, 10) ?? sale.createdAt.slice(0, 10),
           }))
-        : [{ amount: sale.totalAmount, paymentMethodId: '' }],
+        : [
+            {
+              amount: sale.totalAmount,
+              paymentMethodId: '',
+              paymentDate: sale.createdAt.slice(0, 10),
+            },
+          ],
+    )
+    setInstallmentCount(Math.max(sale.paymentInstallments.length, 1))
+    setPaymentInstallments(
+      sale.paymentInstallments.map((installment) => ({
+        amount: installment.amount,
+        dueDate: installment.dueDate.slice(0, 10),
+        position: installment.position,
+      })),
     )
     setItems(
       sale.items.map((item) => ({
@@ -156,6 +206,28 @@ export function SaleEditPage({
     setBillingIssueDate('')
     setBillingDueDate('')
   }, [saleAllowsBilling])
+
+  useEffect(() => {
+    if (!saleAllowsBilling) {
+      setPaymentInstallments([])
+      return
+    }
+
+    setPaymentInstallments((currentInstallments) =>
+      syncSalePaymentInstallments(
+        currentInstallments,
+        installmentCount,
+        billingDueDate || billingIssueDate || saleTodayInputDate(),
+        installmentPaymentAmount,
+      ),
+    )
+  }, [
+    billingDueDate,
+    billingIssueDate,
+    installmentCount,
+    installmentPaymentAmount,
+    saleAllowsBilling,
+  ])
 
   useEffect(() => {
     const previousSaleTotal = previousSaleTotalRef.current
@@ -225,6 +297,13 @@ export function SaleEditPage({
         discountAmount: saleDiscount,
         paymentMethodId: payments[0]?.paymentMethodId,
         payments: salePaymentPayloads(payments, saleTotal),
+        paymentInstallments: saleAllowsBilling
+          ? paymentInstallments.map((installment) => ({
+              amount: moneyInputValue(installment.amount),
+              dueDate: installment.dueDate,
+              position: installment.position,
+            }))
+          : [],
         items: items.map((item) => ({
           productId: item.productId,
           quantity: Number(item.quantity),
@@ -403,24 +482,91 @@ export function SaleEditPage({
         onChange={setPayments}
       />
       {saleAllowsBilling ? (
-        <FormRow>
+        <div className='grid gap-4'>
+          <FormRow>
+            <TextField
+              label='Data da fatura'
+              size='medium'
+              type='date'
+              value={billingIssueDate}
+              onChange={(event) => setBillingIssueDate(event.target.value)}
+              slotProps={{ inputLabel: { shrink: true } }}
+            />
+            <TextField
+              label='Vencimento do boleto/fatura'
+              size='medium'
+              type='date'
+              value={billingDueDate}
+              onChange={(event) => setBillingDueDate(event.target.value)}
+              slotProps={{ inputLabel: { shrink: true } }}
+            />
+          </FormRow>
           <TextField
-            label='Data da fatura'
+            label='Número de parcelas'
             size='medium'
-            type='date'
-            value={billingIssueDate}
-            onChange={(event) => setBillingIssueDate(event.target.value)}
-            slotProps={{ inputLabel: { shrink: true } }}
+            slotProps={{
+              htmlInput: { ...positiveWholeNumberInputProps, max: 24 },
+            }}
+            type='number'
+            value={installmentCount}
+            onChange={(event) =>
+              setInstallmentCount(
+                normalizeSalePaymentInstallmentCount(
+                  Number(event.target.value || 1),
+                ),
+              )
+            }
           />
-          <TextField
-            label='Vencimento do boleto/fatura'
-            size='medium'
-            type='date'
-            value={billingDueDate}
-            onChange={(event) => setBillingDueDate(event.target.value)}
-            slotProps={{ inputLabel: { shrink: true } }}
-          />
-        </FormRow>
+          <div className='grid gap-3'>
+            {paymentInstallments.map((installment, index) => (
+              <FormRow key={installment.position}>
+                <TextField
+                  label={`Vencimento da ${installment.position}ª parcela`}
+                  required
+                  size='medium'
+                  slotProps={{ inputLabel: { shrink: true } }}
+                  type='date'
+                  value={installment.dueDate}
+                  onChange={(event) =>
+                    setPaymentInstallments((currentInstallments) =>
+                      updateSalePaymentInstallment(
+                        currentInstallments,
+                        index,
+                        { dueDate: event.target.value },
+                      ),
+                    )
+                  }
+                />
+                <TextField
+                  label={`Valor da ${installment.position}ª parcela`}
+                  required
+                  size='medium'
+                  slotProps={{ htmlInput: positiveMoneyInputProps }}
+                  type='number'
+                  value={installment.amount}
+                  onChange={(event) =>
+                    setPaymentInstallments((currentInstallments) =>
+                      updateSalePaymentInstallment(
+                        currentInstallments,
+                        index,
+                        { amount: event.target.value },
+                      ),
+                    )
+                  }
+                />
+              </FormRow>
+            ))}
+            <InlineNote>
+              Parcelas {formatCurrency(installmentTotal)} | Valor parcelado{' '}
+              {formatCurrency(installmentPaymentAmount)}
+            </InlineNote>
+            {hasInstallmentDifference ? (
+              <InlineNote>
+                A soma das parcelas deve ser igual ao valor parcelado.
+              </InlineNote>
+            ) : null}
+          </div>
+        </div>
       ) : null}
       <FormRow>
         <div className='grid gap-2'>
@@ -514,7 +660,8 @@ export function SaleEditPage({
             discountExceedsSubtotal ||
             hasEmptyItem ||
             hasInvalidUnitPrice ||
-            hasInvalidItemDiscount
+            hasInvalidItemDiscount ||
+            hasInstallmentDifference
           }
           icon={<Plus size={17} />}
           type='submit'>
@@ -535,6 +682,7 @@ function salePaymentPayloads(
 
   return filledPayments.map((payment) => ({
     paymentMethodId: payment.paymentMethodId,
+    paymentDate: payment.paymentDate || null,
     amount: usesSinglePaymentTotal
       ? Number(totalAmount.toFixed(2))
       : moneyInputValue(payment.amount),

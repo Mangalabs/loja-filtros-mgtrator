@@ -8,7 +8,7 @@ import type { QuotePdfStore } from "./quote-pdf-template.js";
 export function saleReceiptPdfHtml(sale: Sale, store: QuotePdfStore) {
   const rows = sale.items.map((item) => saleItemRow(item)).join("");
   const paymentRows = sale.payments
-    .map((payment) => salePaymentRow(payment))
+    .map((payment) => salePaymentRow(sale, payment))
     .join("");
   const installmentRows = saleReceiptHasBillablePayment(sale)
     ? sale.paymentInstallments
@@ -81,6 +81,7 @@ export function saleReceiptPdfHtml(sale: Sale, store: QuotePdfStore) {
                   <thead>
                     <tr>
                       <th>Forma de pagamento</th>
+                      <th>Data do pagamento</th>
                       <th class="text-right">Valor</th>
                     </tr>
                   </thead>
@@ -268,10 +269,11 @@ function saleReturnRow(item: SaleItem, itemReturn: SaleItemReturn) {
   `;
 }
 
-function salePaymentRow(payment: Sale["payments"][number]) {
+function salePaymentRow(sale: Sale, payment: Sale["payments"][number]) {
   return `
     <tr>
       <td>${escapeHtml(payment.paymentMethodName)}</td>
+      <td>${formatOptionalDate(payment.paymentDate ?? sale.createdAt)}</td>
       <td class="text-right">${formatCurrency(payment.amount)}</td>
     </tr>
   `;

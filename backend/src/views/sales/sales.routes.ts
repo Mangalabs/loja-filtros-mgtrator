@@ -31,6 +31,10 @@ const createSaleSchema = z
           .object({
             paymentMethodId: z.uuid(),
             amount: z.coerce.number().positive(),
+            paymentDate: z
+              .union([z.iso.date(), z.literal(""), z.null()])
+              .transform((value) => value || null)
+              .optional(),
           })
           .strict(),
       )
@@ -124,10 +128,25 @@ const updateSaleSchema = z
           .object({
             paymentMethodId: z.uuid(),
             amount: z.coerce.number().positive(),
+            paymentDate: z
+              .union([z.iso.date(), z.literal(""), z.null()])
+              .transform((value) => value || null)
+              .optional(),
           })
           .strict(),
       )
       .min(1),
+    paymentInstallments: z
+      .array(
+        z
+          .object({
+            position: z.coerce.number().int().positive(),
+            dueDate: z.iso.date(),
+            amount: z.coerce.number().positive(),
+          })
+          .strict(),
+      )
+      .optional(),
     billingIssueDate: z
       .union([z.iso.date(), z.literal(""), z.null()])
       .transform((value) => value || null)
@@ -175,6 +194,7 @@ const updateSaleSchema = z
   .transform((value) => ({
     paymentMethodId: value.paymentMethodId,
     payments: value.payments,
+    paymentInstallments: value.paymentInstallments,
     clientId: value.clientId,
     billingIssueDate: value.billingIssueDate,
     billingDueDate: value.billingDueDate,
@@ -197,6 +217,10 @@ const updateSaleCommercialDetailsSchema = z
           .object({
             paymentMethodId: z.uuid(),
             amount: z.coerce.number().positive(),
+            paymentDate: z
+              .union([z.iso.date(), z.literal(""), z.null()])
+              .transform((value) => value || null)
+              .optional(),
           })
           .strict(),
       )
