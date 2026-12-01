@@ -58,7 +58,10 @@ const metaOnboardingSchema = z.object({
   isOnBizApp: z.literal(true),
 });
 
-customerServiceRoutes.use(requirePermission("VIEW_WHATSAPP_CHATS"));
+customerServiceRoutes.use(
+  "/customer-service",
+  requirePermission("VIEW_WHATSAPP_CHATS"),
+);
 
 customerServiceRoutes.get(
   "/customer-service/channels",

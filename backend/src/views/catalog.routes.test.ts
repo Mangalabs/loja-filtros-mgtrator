@@ -12153,6 +12153,9 @@ describe("catalog routes", () => {
     const blocked = await request("/customer-service/channels", {
       cookie: unauthorizedSession.cookie,
     });
+    const unrelatedCatalogAccess = await request("/products?page=1&limit=1", {
+      cookie: unauthorizedSession.cookie,
+    });
 
     assert.equal(authorizedEmployee.status, 201);
     assert.equal(unauthorizedEmployee.status, 201);
@@ -12167,6 +12170,7 @@ describe("catalog routes", () => {
     assert.equal(messages.body.data?.items[0]?.direction, "INBOUND");
     assert.equal(isolatedConversation.status, 404);
     assert.equal(blocked.status, 403);
+    assert.equal(unrelatedCatalogAccess.status, 200);
   });
 
 });
