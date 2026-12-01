@@ -183,4 +183,17 @@ export const env = {
       companyCnpj: optionalEnv(process.env.FOCUS_NFE_COMPANY_CNPJ),
     },
   },
+  whatsapp: {
+    graphApiVersion: envOrDefault(
+      process.env.WHATSAPP_GRAPH_API_VERSION,
+      "v27.0",
+    ),
+    appId: optionalEnv(process.env.WHATSAPP_APP_ID),
+    appSecret: optionalEnv(process.env.WHATSAPP_APP_SECRET),
+    embeddedSignupConfigId: optionalEnv(
+      process.env.WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID,
+    ),
+    verifyToken: optionalEnv(process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN),
+    accessToken: optionalEnv(process.env.WHATSAPP_ACCESS_TOKEN),
+  },
 };

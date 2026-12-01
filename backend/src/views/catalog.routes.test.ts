@@ -913,7 +913,7 @@ before(async () => {
     extension: "cjs",
   });
   await db.raw(
-    "truncate table auth_events, commercial_settings, service_fiscal_documents, service_fiscal_document_drafts, manual_fiscal_document_drafts, quote_form_drafts, fiscal_services, fiscal_settings, fiscal_documents, cash_register_sessions, purchase_invoices, product_suppliers, products, product_groups, suppliers, brands, clients cascade",
+    "truncate table whatsapp_webhook_events, whatsapp_contacts, whatsapp_messages, whatsapp_conversations, whatsapp_channels, auth_events, commercial_settings, service_fiscal_documents, service_fiscal_document_drafts, manual_fiscal_document_drafts, quote_form_drafts, fiscal_services, fiscal_settings, fiscal_documents, cash_register_sessions, purchase_invoices, product_suppliers, products, product_groups, suppliers, brands, clients cascade",
   );
   await db("auth_events").del();
   await db("users").del();
@@ -958,7 +958,7 @@ beforeEach(async () => {
   env.fiscal.provider = "mock";
 
   await db.raw(
-    "truncate table auth_events, commercial_settings, service_fiscal_documents, service_fiscal_document_drafts, manual_fiscal_document_drafts, quote_form_drafts, fiscal_services, fiscal_settings, fiscal_documents, cash_register_sessions, purchase_invoices, product_suppliers, products, product_groups, suppliers, brands, clients cascade",
+    "truncate table whatsapp_webhook_events, whatsapp_contacts, whatsapp_messages, whatsapp_conversations, whatsapp_channels, auth_events, commercial_settings, service_fiscal_documents, service_fiscal_document_drafts, manual_fiscal_document_drafts, quote_form_drafts, fiscal_services, fiscal_settings, fiscal_documents, cash_register_sessions, purchase_invoices, product_suppliers, products, product_groups, suppliers, brands, clients cascade",
   );
   await db("payment_methods").update({ active: true });
 });
@@ -12004,6 +12004,169 @@ describe("catalog routes", () => {
       `/service-fiscal-documents/drafts/${serviceDraft.body.data?.id}`,
       { method: "DELETE", cookie: changedPassword.cookie },
     );
+  });
+
+  it("lists WhatsApp conversations only for authorized users in the active branch", async () => {
+    const authorizedEmployee = await request<User>("/users", {
+      method: "POST",
+      body: {
+        name: "Supervisora de atendimento",
+        email: "atendimento.autorizado@example.com",
+        phone: "98999991001",
+        branchId: defaultBranchId,
+        permissions: ["VIEW_WHATSAPP_CHATS"],
+        password: "senha-atendimento-123",
+      },
+    });
+    const unauthorizedEmployee = await request<User>("/users", {
+      method: "POST",
+      body: {
+        name: "Usuario sem atendimento",
+        email: "atendimento.bloqueado@example.com",
+        phone: "98999991002",
+        branchId: defaultBranchId,
+        permissions: [],
+        password: "senha-atendimento-456",
+      },
+    });
+    const authorizedLogin = await request<User>("/auth/login", {
+      method: "POST",
+      authenticated: false,
+      body: {
+        email: "atendimento.autorizado@example.com",
+        password: "senha-atendimento-123",
+      },
+    });
+    const unauthorizedLogin = await request<User>("/auth/login", {
+      method: "POST",
+      authenticated: false,
+      body: {
+        email: "atendimento.bloqueado@example.com",
+        password: "senha-atendimento-456",
+      },
+    });
+    const authorizedSession = await request<User>("/auth/password", {
+      method: "POST",
+      cookie: authorizedLogin.cookie,
+      body: {
+        currentPassword: "senha-atendimento-123",
+        newPassword: "senha-atendimento-alterada-123",
+      },
+    });
+    const unauthorizedSession = await request<User>("/auth/password", {
+      method: "POST",
+      cookie: unauthorizedLogin.cookie,
+      body: {
+        currentPassword: "senha-atendimento-456",
+        newPassword: "senha-atendimento-alterada-456",
+      },
+    });
+    const otherBranchId = randomUUID();
+
+    await db("branches").insert({
+      id: otherBranchId,
+      name: `Filial isolada atendimento ${otherBranchId}`,
+      code: `ATEND_${otherBranchId.slice(0, 8)}`,
+    });
+    const channelId = randomUUID();
+    const otherChannelId = randomUUID();
+    const conversationId = randomUUID();
+    const otherConversationId = randomUUID();
+    const messageId = randomUUID();
+    const now = new Date("2026-11-30T12:00:00.000Z");
+
+    await db("whatsapp_channels").insert([
+      {
+        id: channelId,
+        branch_id: defaultBranchId,
+        assigned_user_id: authorizedEmployee.body.data?.id,
+        phone_number: "5598999991001",
+        display_name: "WhatsApp Vendas",
+        provider_phone_number_id: "meta-phone-default",
+        status: "ACTIVE",
+      },
+      {
+        id: otherChannelId,
+        branch_id: otherBranchId,
+        phone_number: "5598999991002",
+        display_name: "WhatsApp Outra Filial",
+        provider_phone_number_id: "meta-phone-other",
+        status: "ACTIVE",
+      },
+    ]);
+    await db("whatsapp_conversations").insert([
+      {
+        id: conversationId,
+        channel_id: channelId,
+        assigned_to_user_id: authorizedEmployee.body.data?.id,
+        provider_contact_id: "5598999992001",
+        contact_name: "Cliente da Matriz",
+        contact_phone: "5598999992001",
+        status: "OPEN",
+        last_message_preview: "Preciso de um filtro.",
+        last_message_at: now,
+        unread_count: 2,
+      },
+      {
+        id: otherConversationId,
+        channel_id: otherChannelId,
+        provider_contact_id: "5598999992002",
+        contact_name: "Cliente de outra filial",
+        contact_phone: "5598999992002",
+        status: "OPEN",
+        last_message_preview: "Mensagem isolada.",
+        last_message_at: now,
+        unread_count: 1,
+      },
+    ]);
+    await db("whatsapp_messages").insert({
+      id: messageId,
+      conversation_id: conversationId,
+      provider_message_id: "wamid-test-message",
+      direction: "INBOUND",
+      message_type: "TEXT",
+      status: "RECEIVED",
+      text_body: "Preciso de um filtro.",
+      occurred_at: now,
+    });
+
+    const channels = await request<Array<{ id: string }>>(
+      "/customer-service/channels",
+      { cookie: authorizedSession.cookie },
+    );
+    const conversations = await request<{
+      items: Array<{ id: string; contactName: string; unreadCount: number }>;
+      nextCursor: unknown;
+    }>("/customer-service/conversations?status=OPEN&search=Matriz", {
+      cookie: authorizedSession.cookie,
+    });
+    const messages = await request<{
+      items: Array<{ id: string; textBody: string; direction: string }>;
+      nextCursor: unknown;
+    }>(`/customer-service/conversations/${conversationId}/messages`, {
+      cookie: authorizedSession.cookie,
+    });
+    const isolatedConversation = await request(
+      `/customer-service/conversations/${otherConversationId}/messages`,
+      { cookie: authorizedSession.cookie },
+    );
+    const blocked = await request("/customer-service/channels", {
+      cookie: unauthorizedSession.cookie,
+    });
+
+    assert.equal(authorizedEmployee.status, 201);
+    assert.equal(unauthorizedEmployee.status, 201);
+    assert.equal(channels.status, 200);
+    assert.deepEqual(channels.body.data?.map((channel) => channel.id), [channelId]);
+    assert.equal(conversations.status, 200);
+    assert.equal(conversations.body.data?.items.length, 1);
+    assert.equal(conversations.body.data?.items[0]?.id, conversationId);
+    assert.equal(conversations.body.data?.items[0]?.unreadCount, 2);
+    assert.equal(messages.status, 200);
+    assert.equal(messages.body.data?.items[0]?.id, messageId);
+    assert.equal(messages.body.data?.items[0]?.direction, "INBOUND");
+    assert.equal(isolatedConversation.status, 404);
+    assert.equal(blocked.status, 403);
   });
 
 });

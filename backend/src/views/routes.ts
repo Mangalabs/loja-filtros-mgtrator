@@ -8,6 +8,8 @@ import { branchesRoutes } from "./branches/branches.routes.js";
 import { cashRegisterRoutes } from "./cash-register/cash-register.routes.js";
 import { clientsRoutes } from "./clients/clients.routes.js";
 import { commercialSettingsRoutes } from "./commercial-settings/commercial-settings.routes.js";
+import { customerServiceRoutes } from "./customer-service/customer-service.routes.js";
+import { whatsappWebhookRoutes } from "./customer-service/whatsapp-webhook.routes.js";
 import { fiscalCodesRoutes } from "./fiscal-codes/fiscal-codes.routes.js";
 import { fiscalDocumentsRoutes } from "./fiscal-documents/fiscal-documents.routes.js";
 import { fiscalSettingsRoutes } from "./fiscal-settings/fiscal-settings.routes.js";
@@ -33,6 +35,7 @@ import { usersRoutes } from "./users/users.routes.js";
 export function registerRoutes(app: Express): void {
   app.use(rootRoutes);
   app.use(healthRoutes);
+  app.use(whatsappWebhookRoutes);
   app.use(authRoutes);
   app.use(requireAuthentication);
   app.use(resolveActiveBranchContext);
@@ -42,6 +45,7 @@ export function registerRoutes(app: Express): void {
   app.use(cashRegisterRoutes);
   app.use(clientsRoutes);
   app.use(commercialSettingsRoutes);
+  app.use(customerServiceRoutes);
   app.use(fiscalCodesRoutes);
   app.use(fiscalDocumentsRoutes);
   app.use(fiscalSettingsRoutes);

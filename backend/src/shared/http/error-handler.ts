@@ -91,6 +91,10 @@ function getUniqueConstraintMessage(constraint?: string) {
       "Ja existe um caixa aberto para esta filial.",
     fiscal_services_branch_name_unique:
       "Ja existe um servico fiscal com esse nome nesta filial.",
+    whatsapp_channels_phone_number_unique:
+      "Este numero do WhatsApp ja foi cadastrado.",
+    whatsapp_channels_provider_phone_number_unique:
+      "Este numero da Meta ja esta conectado a outro canal.",
   };
 
   return constraint
