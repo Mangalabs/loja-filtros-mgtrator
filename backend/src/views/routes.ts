@@ -15,6 +15,7 @@ import { fiscalDocumentsRoutes } from "./fiscal-documents/fiscal-documents.route
 import { fiscalSettingsRoutes } from "./fiscal-settings/fiscal-settings.routes.js";
 import { fiscalServicesRoutes } from "./fiscal-services/fiscal-services.routes.js";
 import { healthRoutes } from "./health/health.routes.js";
+import { legalRoutes } from "./legal/legal.routes.js";
 import { paymentMethodsRoutes } from "./payment-methods/payment-methods.routes.js";
 import { pickupReservationsRoutes } from "./pickup-reservations/pickup-reservations.routes.js";
 import { productGroupsRoutes } from "./product-groups/product-groups.routes.js";
@@ -35,6 +36,7 @@ import { usersRoutes } from "./users/users.routes.js";
 export function registerRoutes(app: Express): void {
   app.use(rootRoutes);
   app.use(healthRoutes);
+  app.use(legalRoutes);
   app.use(whatsappWebhookRoutes);
   app.use(authRoutes);
   app.use(requireAuthentication);
