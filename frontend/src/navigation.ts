@@ -35,6 +35,7 @@ export type View =
   | 'suppliers'
   | 'branches'
   | 'employees'
+  | 'customer-service'
 
 export type NavSectionKey =
   | 'products'
@@ -47,6 +48,7 @@ export type NavSectionKey =
   | 'quotes'
   | 'sales'
   | 'administration'
+  | 'customer-service'
 
 export const navSectionViews: Record<NavSectionKey, View[]> = {
   products: ['products', 'new-product', 'edit-product', 'commercial-settings'],
@@ -79,6 +81,7 @@ export const navSectionViews: Record<NavSectionKey, View[]> = {
     'pickup-reservations',
   ],
   administration: ['branches', 'employees'],
+  'customer-service': ['customer-service'],
 }
 
 const initialOpenNavSections: Record<NavSectionKey, boolean> = {
@@ -92,6 +95,7 @@ const initialOpenNavSections: Record<NavSectionKey, boolean> = {
   quotes: false,
   sales: false,
   administration: false,
+  'customer-service': false,
 }
 
 export const navSectionsStorageKey = 'loja-filtros.nav-sections.v2'
@@ -130,6 +134,7 @@ const viewValues: View[] = [
   'suppliers',
   'branches',
   'employees',
+  'customer-service',
 ]
 
 export const viewPermissionRequirements: Partial<
@@ -147,6 +152,7 @@ export const viewPermissionRequirements: Partial<
   'service-fiscal-document': 'MANAGE_FISCAL_DOCUMENTS',
   'cash-register': 'MANAGE_CASH_REGISTER',
   reports: 'VIEW_REPORTS',
+  'customer-service': 'VIEW_WHATSAPP_CHATS',
 }
 
 const adminOnlyViews = new Set<View>(['branches', 'employees'])
@@ -224,6 +230,10 @@ export const viewTitles: Record<View, { title: string; description: string }> =
     'commercial-settings': {
       title: 'Configuração comercial',
       description: 'Defina margem, prazos e sugestões de preço de venda.',
+    },
+    'customer-service': {
+      title: 'Central de atendimento',
+      description: 'Acompanhe as conversas dos números comerciais da filial.',
     },
     'stock-entries': {
       title: 'Entrada de mercadoria',

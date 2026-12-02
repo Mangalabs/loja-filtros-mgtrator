@@ -15,6 +15,7 @@ import {
   Building2,
   Users,
   UserRound,
+  MessagesSquare,
 } from 'lucide-react'
 import type { AuthUser } from '../api'
 import brandLogoUrl from '../assets/logo_mgtratorpecas_png_branco.png'
@@ -166,6 +167,22 @@ export function AppSidebar({
             Histórico
           </NavButton>
         </NavSection>
+
+        {canAccess('customer-service') ? (
+          <NavSection
+            active={isSectionActive('customer-service')}
+            icon={<MessagesSquare size={17} />}
+            open={openSections['customer-service']}
+            title='Atendimento'
+            onToggle={() => onToggleSection('customer-service')}>
+            <NavButton
+              active={view === 'customer-service'}
+              icon={<MessagesSquare size={18} />}
+              onClick={() => onSelectView('customer-service')}>
+              Conversas do WhatsApp
+            </NavButton>
+          </NavSection>
+        ) : null}
 
         <NavSection
           active={isSectionActive('quotes')}

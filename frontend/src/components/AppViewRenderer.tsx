@@ -87,6 +87,7 @@ import {
 } from "../views/stock/StockPages";
 import { PurchaseInvoicesPage } from "../views/stock/PurchaseInvoicesPage";
 import type { useStockActions } from "../views/stock/useStockActions";
+import { CustomerServicePage } from "../views/customer-service/CustomerServicePage";
 
 type AppViewRendererProps = {
   activeBranchId: string;
@@ -496,6 +497,9 @@ export function AppViewRenderer({
           onSubmit={catalogActions.saveCommercialSettings}
         />
       ),
+    "customer-service": (
+      <CustomerServicePage activeBranchId={activeBranchId} />
+    ),
     "stock-entries": (
         <StockEntriesPage
           entries={stockEntries}

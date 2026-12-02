@@ -331,7 +331,85 @@ export type EmployeePermission =
   | "MANAGE_FISCAL_SETTINGS"
   | "MANAGE_FISCAL_DOCUMENTS"
   | "MANAGE_CASH_REGISTER"
-  | "VIEW_REPORTS";
+  | "VIEW_REPORTS"
+  | "VIEW_WHATSAPP_CHATS";
+
+export type WhatsappChannel = {
+  id: string;
+  phoneNumber: string;
+  displayName: string;
+  assignedUserId: string | null;
+  assignedUserName: string | null;
+  providerPhoneNumberId: string | null;
+  providerBusinessAccountId: string | null;
+  status: "PENDING" | "CONNECTING" | "ACTIVE" | "DISCONNECTED";
+  contactsSyncRequestId: string | null;
+  historySyncRequestId: string | null;
+  historySyncStatus:
+    | "NOT_STARTED"
+    | "IN_PROGRESS"
+    | "COMPLETED"
+    | "DECLINED"
+    | "FAILED";
+  historySyncProgress: number;
+  historySyncStartedAt: string | null;
+  historySyncCompletedAt: string | null;
+  connectedAt: string | null;
+  lastWebhookAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type WhatsappConversation = {
+  id: string;
+  channelId: string;
+  channelDisplayName: string;
+  channelPhoneNumber: string;
+  channelAssignedUserId: string | null;
+  channelAssignedUserName: string | null;
+  clientId: string | null;
+  clientName: string | null;
+  assignedToUserId: string | null;
+  assignedToUserName: string | null;
+  contactName: string | null;
+  contactPhone: string | null;
+  status: "OPEN" | "CLOSED";
+  lastMessagePreview: string | null;
+  lastMessageAt: string;
+  lastCustomerMessageAt: string | null;
+  unreadCount: number;
+};
+
+export type WhatsappMessage = {
+  id: string;
+  direction: "INBOUND" | "OUTBOUND";
+  messageType:
+    | "TEXT"
+    | "IMAGE"
+    | "AUDIO"
+    | "VIDEO"
+    | "DOCUMENT"
+    | "CONTACT"
+    | "LOCATION"
+    | "STICKER"
+    | "REACTION"
+    | "UNKNOWN";
+  status: "RECEIVED" | "SENT" | "DELIVERED" | "READ" | "FAILED";
+  textBody: string | null;
+  mediaFilename: string | null;
+  mediaMimeType: string | null;
+  sentByUserId: string | null;
+  sentByUserName: string | null;
+  occurredAt: string;
+};
+
+export type TimelinePage<T> = {
+  items: T[];
+  nextCursor: {
+    beforeAt: string;
+    beforeId: string;
+  } | null;
+};
 
 export type Branch = {
   id: string;

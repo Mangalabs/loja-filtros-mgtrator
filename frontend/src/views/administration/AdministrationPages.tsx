@@ -1095,6 +1095,10 @@ const employeePermissionOptions: Array<{
     value: "VIEW_REPORTS",
     label: "Relatórios gerenciais",
   },
+  {
+    value: "VIEW_WHATSAPP_CHATS",
+    label: "Central de atendimento WhatsApp",
+  },
 ];
 
 const employeePermissionLabels = employeePermissionOptions.reduce<
