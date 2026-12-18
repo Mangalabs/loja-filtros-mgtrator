@@ -1,0 +1,12 @@
+[     175ms] [ERROR] The method FB.login can no longer be called from http pages. https://developers.facebook.com/blog/post/2018/06/08/enforce-https-facebook-login/ @ https://connect.facebook.net/pt_BR/bundle/sdk.js/:77
+[   19751ms] SecurityError: Failed to set the 'cookie' property on 'Document': Access is denied for this document.
+    at Object.f [as setLogoutState] (https://connect.facebook.net/pt_BR/bundle/sdk.js/:130:532)
+    at https://connect.facebook.net/pt_BR/bundle/sdk.js/:151:5675
+    at Object._xdRecv (https://connect.facebook.net/pt_BR/bundle/sdk.js/:190:15305)
+    at Object._triggerDefault (https://connect.facebook.net/pt_BR/bundle/sdk.js/:190:13218)
+    at e.<anonymous> (https://connect.facebook.net/pt_BR/bundle/sdk.js/:190:13992)
+    at o (https://connect.facebook.net/pt_BR/bundle/sdk.js/:129:447)
+    at e.inform (https://connect.facebook.net/pt_BR/bundle/sdk.js/:129:528)
+    at Object.C [as inform] (https://connect.facebook.net/pt_BR/bundle/sdk.js/:130:1070)
+    at d (https://connect.facebook.net/pt_BR/bundle/sdk.js/:146:4009)
+    at p (https://connect.facebook.net/pt_BR/bundle/sdk.js/:146:4242)

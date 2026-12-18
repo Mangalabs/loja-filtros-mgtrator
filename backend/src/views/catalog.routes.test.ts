@@ -6146,7 +6146,7 @@ describe("catalog routes", () => {
     }
   });
 
-  it("sends Focus sale and item discounts with gross product totals", async () => {
+  it("allocates the sale discount across Focus items with gross product totals", async () => {
     const originalFiscalProvider = env.fiscal.provider;
     const originalFocusToken = env.fiscal.focus.token;
     const originalFocusCompanyCnpj = env.fiscal.focus.companyCnpj;
@@ -6257,9 +6257,101 @@ describe("catalog routes", () => {
         },
       ]);
       assert.equal(items[0]?.valor_bruto, 80);
-      assert.equal(items[0]?.valor_desconto, 5);
+      assert.equal(items[0]?.valor_desconto, 10);
       assert.equal(items[1]?.valor_bruto, 75);
-      assert.equal(items[1]?.valor_desconto, 0);
+      assert.equal(items[1]?.valor_desconto, 5);
+    } finally {
+      env.fiscal.provider = originalFiscalProvider;
+      env.fiscal.focus.token = originalFocusToken;
+      env.fiscal.focus.companyCnpj = originalFocusCompanyCnpj;
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("keeps the Focus total discount equal to the item discounts after cent rounding", async () => {
+    const originalFiscalProvider = env.fiscal.provider;
+    const originalFocusToken = env.fiscal.focus.token;
+    const originalFocusCompanyCnpj = env.fiscal.focus.companyCnpj;
+    const originalFetch = globalThis.fetch;
+    const requestPayload = focusIssueRequest();
+    let submittedPayload: Record<string, unknown> | null = null;
+
+    requestPayload.sale.totalAmount = "2541.08";
+    requestPayload.sale.discountAmount = "133.74";
+    requestPayload.sale.payments = [
+      {
+        paymentMethodCode: "BOLETO",
+        paymentMethodName: "Boleto",
+        amount: "2541.08",
+      },
+    ];
+    requestPayload.sale.items = [
+      {
+        ...requestPayload.sale.items[0],
+        quantity: "1.000",
+        unitPrice: "598.36",
+        totalAmount: "598.36",
+        position: 1,
+      },
+      {
+        ...requestPayload.sale.items[0],
+        productId: "productfocusprovidertest2",
+        productInternalCode: "FISCAL-2",
+        productName: "Ligacao flexivel do sistema hidraulico",
+        quantity: "1.000",
+        unitPrice: "1358.14",
+        totalAmount: "1358.14",
+        position: 2,
+      },
+      {
+        ...requestPayload.sale.items[0],
+        productId: "productfocusprovidertest3",
+        productInternalCode: "FISCAL-3",
+        productName: "Mangueira Volvo",
+        quantity: "1.000",
+        unitPrice: "718.32",
+        totalAmount: "718.32",
+        position: 3,
+      },
+    ];
+
+    env.fiscal.provider = "focus";
+    env.fiscal.focus.token = "token-focus-teste";
+    env.fiscal.focus.companyCnpj = "12345678000199";
+    globalThis.fetch = (async (_input, init) => {
+      submittedPayload = JSON.parse(String(init?.body)) as Record<
+        string,
+        unknown
+      >;
+
+      return new Response(
+        JSON.stringify({
+          ref: "SALEfocusdiscountregression",
+          status: "autorizado",
+        }),
+        { status: 201 },
+      );
+    }) as typeof fetch;
+
+    try {
+      await new FocusFiscalProvider().issue(requestPayload);
+      assert.ok(submittedPayload);
+
+      const payload = submittedPayload as Record<string, unknown>;
+      const items = payload.items as Array<Record<string, unknown>>;
+      const itemDiscountTotal = items.reduce(
+        (sum, item) => sum + Number(item.valor_desconto),
+        0,
+      );
+
+      assert.equal(payload.valor_produtos, 2674.82);
+      assert.equal(payload.valor_desconto, 133.74);
+      assert.equal(payload.valor_total, 2541.08);
+      assert.deepEqual(
+        items.map((item) => item.valor_desconto),
+        [29.92, 67.91, 35.91],
+      );
+      assert.equal(Number(itemDiscountTotal.toFixed(2)), 133.74);
     } finally {
       env.fiscal.provider = originalFiscalProvider;
       env.fiscal.focus.token = originalFocusToken;

@@ -334,9 +334,10 @@ function ensureFocusConfiguration(
 }
 
 function buildFocusNfePayload(request: FiscalIssueRequest): FocusNfePayload {
+  const items = focusSaleItemsWithAllocatedDiscount(request.sale);
   const totalAmount = moneyNumber(request.sale.totalAmount);
-  const productAmount = focusSaleProductsAmount(request.sale.items);
-  const discountAmount = focusSaleDiscountAmount(request.sale);
+  const productAmount = focusSaleProductsAmount(items);
+  const discountAmount = focusSaleDiscountAmount(items);
   const issueDateTime = focusBrazilIssueDateTime();
 
   return {
@@ -373,7 +374,7 @@ function buildFocusNfePayload(request: FiscalIssueRequest): FocusNfePayload {
     valor_total: totalAmount,
     valor_produtos: productAmount,
     valor_desconto: discountAmount,
-    ...focusCalculatedTaxTotals(request.sale.items),
+    ...focusCalculatedTaxTotals(items),
     informacoes_adicionais_contribuinte:
       focusString(request.additionalInformation) ?? undefined,
     ...focusBillingPayload(request, {
@@ -384,7 +385,7 @@ function buildFocusNfePayload(request: FiscalIssueRequest): FocusNfePayload {
     formas_pagamento: focusPaymentPayloads(request, totalAmount),
     modalidade_frete: 9,
     ...focusTransportedVolumesPayload(request),
-    items: request.sale.items.map((item) => focusNfeItemPayload(item, request)),
+    items: items.map((item) => focusNfeItemPayload(item, request)),
   };
 }
 
@@ -540,13 +541,83 @@ function focusSaleProductsAmount(items: FiscalIssueRequest["sale"]["items"]) {
   return moneyNumber(String(productsAmount));
 }
 
-function focusSaleDiscountAmount(sale: FiscalIssueRequest["sale"]) {
-  const itemDiscountAmount = sale.items.reduce(
+function focusSaleDiscountAmount(items: FiscalIssueRequest["sale"]["items"]) {
+  const itemDiscountAmount = items.reduce(
     (sum, item) => sum + Number(item.discountAmount),
     0,
   );
 
-  return moneyNumber(String(Number(sale.discountAmount) + itemDiscountAmount));
+  return moneyNumber(String(itemDiscountAmount));
+}
+
+function focusSaleItemsWithAllocatedDiscount(
+  sale: FiscalIssueRequest["sale"],
+): FiscalIssueRequest["sale"]["items"] {
+  let remainingSaleDiscountCents = moneyCents(sale.discountAmount);
+
+  if (remainingSaleDiscountCents <= 0) {
+    return sale.items;
+  }
+
+  const itemAmounts = sale.items.map((item) => {
+    const grossAmountCents = moneyCents(
+      String(Number(item.unitPrice) * Number(item.quantity)),
+    );
+    const itemDiscountCents = moneyCents(item.discountAmount);
+
+    return {
+      availableAmountCents: Math.max(grossAmountCents - itemDiscountCents, 0),
+      itemDiscountCents,
+    };
+  });
+  let remainingAvailableAmountCents = itemAmounts.reduce(
+    (sum, item) => sum + item.availableAmountCents,
+    0,
+  );
+  let lastAdjustableIndex = -1;
+
+  for (let index = itemAmounts.length - 1; index >= 0; index -= 1) {
+    if (itemAmounts[index]?.availableAmountCents) {
+      lastAdjustableIndex = index;
+      break;
+    }
+  }
+
+  return sale.items.map((item, index) => {
+    const amounts = itemAmounts[index];
+
+    if (
+      !amounts ||
+      amounts.availableAmountCents <= 0 ||
+      remainingSaleDiscountCents <= 0
+    ) {
+      return item;
+    }
+
+    const allocatedDiscountCents =
+      index === lastAdjustableIndex
+        ? Math.min(
+            remainingSaleDiscountCents,
+            amounts.availableAmountCents,
+          )
+        : Math.min(
+            Math.round(
+              (remainingSaleDiscountCents * amounts.availableAmountCents) /
+                remainingAvailableAmountCents,
+            ),
+            amounts.availableAmountCents,
+          );
+
+    remainingSaleDiscountCents -= allocatedDiscountCents;
+    remainingAvailableAmountCents -= amounts.availableAmountCents;
+
+    return {
+      ...item,
+      discountAmount: centsToMoneyString(
+        amounts.itemDiscountCents + allocatedDiscountCents,
+      ),
+    };
+  });
 }
 
 function focusCalculatedTaxTotals(
@@ -1162,6 +1233,14 @@ function focusTaxCode(value: string | null, fallback: string) {
 
 function moneyNumber(value: string) {
   return Number(Number(value).toFixed(2));
+}
+
+function moneyCents(value: string) {
+  return Math.round(Number(value) * 100);
+}
+
+function centsToMoneyString(value: number) {
+  return (value / 100).toFixed(2);
 }
 
 function taxRateNumber(value: string) {

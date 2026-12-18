@@ -184,6 +184,7 @@ export function SalesOperationsPage({
           sales={sales}
           onCompleteReopenedSale={onCompleteReopenedSale}
           onEditSale={onEditSale}
+          onCancelSale={onCancelSale}
           onCancel={onCancelShippingOrder}
           onComplete={onCompleteShippingOrder}
           onOpenQuotes={onOpenQuotes}
@@ -225,6 +226,7 @@ export function SalesOperationsPage({
           reservations={pickupReservations}
           sales={sales}
           onCancel={onCancelPickupReservation}
+          onCancelSale={onCancelSale}
           onComplete={onCompletePickupReservation}
           onCompleteReopenedSale={onCompleteReopenedSale}
           onEditSale={onEditSale}

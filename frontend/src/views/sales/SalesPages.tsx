@@ -1802,6 +1802,7 @@ export function ShippingOrdersPage({
   paymentMethods,
   orders,
   sales = [],
+  onCancelSale,
   onCompleteReopenedSale,
   onEditSale,
   onOpenQuotes,
@@ -1817,6 +1818,7 @@ export function ShippingOrdersPage({
   paymentMethods: PaymentMethod[]
   orders: ShippingOrder[]
   sales?: Sale[]
+  onCancelSale?: SaleCancellationHandler
   onCompleteReopenedSale?: SaleStatusActionHandler
   onEditSale?: SaleEditActionHandler
   onOpenQuotes: () => void
@@ -2035,6 +2037,7 @@ export function ShippingOrdersPage({
                     order,
                     paymentMethods,
                     sale: shippingOrderSale(sales, order),
+                    onCancelSale,
                     onCompleteReopenedSale,
                     onEditSale,
                     onCancel,
@@ -2076,6 +2079,7 @@ type ShippingOrderActionRendererProps = {
   order: ShippingOrder
   paymentMethods: PaymentMethod[]
   sale?: Sale
+  onCancelSale?: SaleCancellationHandler
   onCompleteReopenedSale?: SaleStatusActionHandler
   onEditSale?: SaleEditActionHandler
   onComplete: (
@@ -2107,6 +2111,7 @@ function CompletedShippingOrderActions({
   order,
   paymentMethods,
   sale,
+  onCancelSale,
   onCompleteReopenedSale,
   onEditSale,
   onOpenSaleFiscalQueue,
@@ -2115,6 +2120,7 @@ function CompletedShippingOrderActions({
 }: ShippingOrderActionRendererProps) {
   const [showCommercialDetailsForm, setShowCommercialDetailsForm] =
     useState(false)
+  const [showCancellationForm, setShowCancellationForm] = useState(false)
   const [showReturnForm, setShowReturnForm] = useState(false)
   const { pendingAction, runPendingAction } = usePendingSaleAction()
 
@@ -2206,6 +2212,18 @@ function CompletedShippingOrderActions({
       onSelect: () => setShowReturnForm(true),
     })
 
+  if (
+    (sale.status === 'OPEN' || sale.status === 'COMPLETED') &&
+    !fiscalDocumentBlocksCommercialChanges &&
+    onCancelSale
+  ) {
+    actions.push({
+      icon: <Trash2 size={14} />,
+      label: 'Cancelar venda',
+      onSelect: () => setShowCancellationForm(true),
+    })
+  }
+
   if (actions.length === 0) {
     return <InlineNote>Venda cancelada</InlineNote>
   }
@@ -2240,6 +2258,13 @@ function CompletedShippingOrderActions({
           paymentMethods={paymentMethods}
           sale={sale}
           onReturnItem={onReturnItem}
+        />
+      ) : null}
+      {showCancellationForm && onCancelSale ? (
+        <SaleCancellationForm
+          sale={sale}
+          onCancel={() => setShowCancellationForm(false)}
+          onCancelSale={onCancelSale}
         />
       ) : null}
       {!order.saleId ? (
@@ -2715,6 +2740,7 @@ export function PickupReservationsPage({
   products,
   reservations,
   sales = [],
+  onCancelSale,
   onCompleteReopenedSale,
   onEditSale,
   onOpenSaleFiscalQueue,
@@ -2732,6 +2758,7 @@ export function PickupReservationsPage({
   products: Product[]
   reservations: PickupReservation[]
   sales?: Sale[]
+  onCancelSale?: SaleCancellationHandler
   onCompleteReopenedSale?: SaleStatusActionHandler
   onEditSale?: SaleEditActionHandler
   onOpenSaleFiscalQueue?: (sale: Sale) => void
@@ -3100,6 +3127,7 @@ export function PickupReservationsPage({
                     reservation={reservation}
                     sale={pickupReservationSale(sales, reservation)}
                     onCancel={onCancel}
+                    onCancelSale={onCancelSale}
                     onComplete={onComplete}
                     onCompleteReopenedSale={onCompleteReopenedSale}
                     onEditSale={onEditSale}
@@ -3192,6 +3220,7 @@ function PickupReservationActions({
   sale,
   onComplete,
   onCancel,
+  onCancelSale,
   onCompleteReopenedSale,
   onEditSale,
   onOpenSaleFiscalQueue,
@@ -3211,6 +3240,7 @@ function PickupReservationActions({
     event: FormEvent<HTMLFormElement>,
     reservation: PickupReservation,
   ) => Promise<unknown>
+  onCancelSale?: SaleCancellationHandler
   onCompleteReopenedSale?: SaleStatusActionHandler
   onEditSale?: SaleEditActionHandler
   onOpenSaleFiscalQueue?: (sale: Sale) => void
@@ -3240,6 +3270,7 @@ function PickupReservationActions({
         paymentMethods={paymentMethods}
         reservation={reservation}
         sale={sale}
+        onCancelSale={onCancelSale}
         showCommercialDetailsForm={showCommercialDetailsForm}
         showReturnForm={showReturnForm}
         onCompleteReopenedSale={onCompleteReopenedSale}
@@ -3404,6 +3435,7 @@ function CompletedPickupReservationActions({
   paymentMethods,
   reservation,
   sale,
+  onCancelSale,
   showCommercialDetailsForm,
   showReturnForm,
   onCompleteReopenedSale,
@@ -3418,6 +3450,7 @@ function CompletedPickupReservationActions({
   paymentMethods: PaymentMethod[]
   reservation: PickupReservation
   sale?: Sale
+  onCancelSale?: SaleCancellationHandler
   showCommercialDetailsForm: boolean
   showReturnForm: boolean
   onCompleteReopenedSale?: SaleStatusActionHandler
@@ -3428,6 +3461,7 @@ function CompletedPickupReservationActions({
   onShowReturnForm: (show: boolean) => void
   onUpdateSaleCommercialDetails?: SaleCommercialDetailsHandler
 }) {
+  const [showCancellationForm, setShowCancellationForm] = useState(false)
   const { pendingAction, runPendingAction } = usePendingSaleAction()
 
   if (!sale) {
@@ -3521,6 +3555,18 @@ function CompletedPickupReservationActions({
       onSelect: () => onShowReturnForm(true),
     })
 
+  if (
+    (sale.status === 'OPEN' || sale.status === 'COMPLETED') &&
+    !fiscalDocumentBlocksCommercialChanges &&
+    onCancelSale
+  ) {
+    actions.push({
+      icon: <Trash2 size={14} />,
+      label: 'Cancelar venda',
+      onSelect: () => setShowCancellationForm(true),
+    })
+  }
+
   if (actions.length === 0) {
     return <InlineNote>Venda cancelada</InlineNote>
   }
@@ -3555,6 +3601,13 @@ function CompletedPickupReservationActions({
           paymentMethods={paymentMethods}
           sale={sale}
           onReturnItem={onReturnItem}
+        />
+      ) : null}
+      {showCancellationForm && onCancelSale ? (
+        <SaleCancellationForm
+          sale={sale}
+          onCancel={() => setShowCancellationForm(false)}
+          onCancelSale={onCancelSale}
         />
       ) : null}
       {!reservation.saleId ? (
