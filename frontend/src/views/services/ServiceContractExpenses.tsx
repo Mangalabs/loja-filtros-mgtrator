@@ -38,6 +38,7 @@ import {
 } from '../../components/ui'
 import { formatCurrency } from '../../utils/format'
 import { ServiceContractReceipts } from './ServiceContractReceipts'
+import { ServiceContractPeriodsEditor } from './ServiceContractPeriods'
 
 const ServiceContractCharts = lazy(() =>
   import('./ServiceContractCharts').then((module) => ({
@@ -277,6 +278,9 @@ export function ServiceContractExpenses({
           </InlineNote>
         </div>
         <div className='flex flex-wrap gap-2'>
+          <ServiceContractPeriodsEditor key={contract.id} contractId={contract.id} onChanged={async () => {
+            await Promise.all([loadAnalytics(), onChanged(contract.id)])
+          }} />
           <SecondaryButton
             disabled={exportingAiAnalysis}
             icon={<Bot size={16} />}
@@ -303,11 +307,11 @@ export function ServiceContractExpenses({
       ) : (
         <div className='grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4'>
           <SummaryCard
-            label='Contrato'
-            value={formatCurrency(contract.totalValue)}
+            label='Total previsto do contrato'
+            value={formatCurrency(analytics?.totalPlannedRevenue ?? contract.adjustedTotalValue)}
           />
           <SummaryCard
-            label='Receita mensal prevista'
+            label='Receita prevista média mensal'
             value={`${formatCurrency(analytics?.monthlyRevenue ?? contract.averageMonthlyValue)}/mês`}
           />
           <SummaryCard
@@ -315,10 +319,10 @@ export function ServiceContractExpenses({
             value={formatCurrency(analytics?.totalReceived ?? 0)}
           />
           <SummaryCard
-            negative={Number(analytics?.receivableAmount ?? contract.totalValue) < 0}
+            negative={Number(analytics?.receivableAmount ?? contract.adjustedTotalValue) < 0}
             label='Valor a receber'
             value={formatCurrency(
-              analytics?.receivableAmount ?? contract.totalValue,
+              analytics?.receivableAmount ?? contract.adjustedTotalValue,
             )}
           />
           <SummaryCard

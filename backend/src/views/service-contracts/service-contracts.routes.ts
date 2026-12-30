@@ -29,8 +29,19 @@ import {
 import { requirePermission } from "../../shared/auth/authorization-middleware.js";
 import { requireActiveBranchId } from "../../shared/auth/branch-context.js";
 import { validateBody } from "../../shared/validation/validate-request.js";
+import { indexContractPeriods, replaceContractPeriod } from "../../controllers/service-contracts/service-contract-periods.controller.js";
 
 export const serviceContractsRoutes = Router();
+
+const periodAdjustmentSchema = z.object({
+  period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  amount: z.number().min(0).max(999999999999.99).refine(
+    (value) => Number(value.toFixed(2)) === value,
+    "Informe no maximo duas casas decimais.",
+  ),
+  scope: z.enum(["SINGLE", "FROM_PERIOD"]),
+  reason: z.string().trim().min(1).max(500),
+}).strict();
 
 const statusSchema = z.enum(["DRAFT", "ACTIVE", "COMPLETED", "CANCELLED"]);
 const valueCalculationModeSchema = z.enum(["TOTAL", "MONTHLY"]);
@@ -98,6 +109,14 @@ const serviceContractSchema = z
   .refine((input) => input.endDate >= input.startDate, {
     message: "A data final deve ser igual ou posterior a data inicial.",
     path: ["endDate"],
+  })
+  .refine((input) => {
+    const [startYear, startMonth] = input.startDate.split("-").map(Number);
+    const [endYear, endMonth] = input.endDate.split("-").map(Number);
+    return (endYear - startYear) * 12 + endMonth - startMonth < 1200;
+  }, {
+    message: "A vigencia deve abranger no maximo 1200 meses.",
+    path: ["endDate"],
   });
 const expenseCategorySchema = z.enum([
   "MATERIALS",
@@ -137,6 +156,17 @@ const receiptListQuerySchema = z.object({
 });
 const attachmentQuerySchema = z.object({
   filename: z.string().trim().min(1).max(255),
+});
+
+serviceContractsRoutes.get("/service-contracts/:id/periods", requirePermission("MANAGE_SERVICE_CONTRACTS"), async (request, response) => {
+  const { id } = paramsSchema.parse(request.params);
+  response.json(await indexContractPeriods(id, requireActiveBranchId(response.locals)));
+});
+
+serviceContractsRoutes.put("/service-contracts/:id/periods", requirePermission("MANAGE_SERVICE_CONTRACTS"), async (request, response) => {
+  const { id } = paramsSchema.parse(request.params);
+  response.json(await replaceContractPeriod(id, requireActiveBranchId(response.locals),
+    response.locals.authenticatedUser.id, validateBody(request, periodAdjustmentSchema)));
 });
 
 serviceContractsRoutes.get(

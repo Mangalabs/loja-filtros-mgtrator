@@ -2,6 +2,7 @@ import {
   createServiceContract,
   getServiceContractById,
   getServiceContractAttachment,
+  lockServiceContract,
   listServiceContracts,
   serviceContractClientExists,
   serviceContractFiscalServiceExists,
@@ -24,6 +25,9 @@ import {
 } from "../../models/service-contract-receipts/service-contract-receipts.model.js";
 import { listServiceFiscalDocuments } from "../../models/service-fiscal-documents/service-fiscal-documents.model.js";
 import { generateReportPdf } from "../../integrations/pdf/report-pdf.js";
+import { db } from "../../database/knex.js";
+import { listContractPeriods, type ContractPeriod } from "../../models/service-contracts/service-contract-periods.model.js";
+import { defaultContractPeriods } from "../../shared/service-contract-periods.js";
 
 export async function indexServiceContracts(filters: {
   branchId: string;
@@ -66,15 +70,16 @@ export async function showServiceContractAnalytics(
   branchId: string,
 ) {
   const contract = await requireServiceContract(id, branchId);
-  const [expenseAnalytics, receiptAnalytics] = await Promise.all([
+  const [expenseAnalytics, receiptAnalytics, periods] = await Promise.all([
     getServiceContractExpenseAnalytics(id, branchId),
     getServiceContractReceiptAnalytics(id, branchId),
+    listContractPeriods(id, branchId),
   ]);
 
   return {
     code: 200,
     status: "success",
-    data: serviceContractAnalytics(contract, expenseAnalytics, receiptAnalytics),
+    data: serviceContractAnalytics(contract, expenseAnalytics, receiptAnalytics, periods),
   };
 }
 
@@ -83,16 +88,18 @@ export async function generateServiceContractReport(
   branchId: string,
 ) {
   const contract = await requireServiceContract(id, branchId);
-  const [expenseAnalytics, receiptAnalytics, expenses, receipts] = await Promise.all([
+  const [expenseAnalytics, receiptAnalytics, expenses, receipts, periods] = await Promise.all([
     getServiceContractExpenseAnalytics(id, branchId),
     getServiceContractReceiptAnalytics(id, branchId),
     listServiceContractExpensesForReport(id, branchId),
     listServiceContractReceiptsForReport(id, branchId),
+    listContractPeriods(id, branchId),
   ]);
   const analytics = serviceContractAnalytics(
     contract,
     expenseAnalytics,
     receiptAnalytics,
+    periods,
   );
 
   return generateReportPdf({
@@ -106,8 +113,9 @@ export async function generateServiceContractReport(
     generatedAt: new Date(),
     periodLabel: `${formatDate(contract.startDate)} a ${formatDate(contract.endDate)}`,
     metrics: [
-      { label: "Valor do contrato", value: formatCurrency(contract.totalValue) },
-      { label: "Receita mensal prevista", value: formatCurrency(analytics.monthlyRevenue) },
+      { label: "Valor base original", value: formatCurrency(contract.totalValue) },
+      { label: "Total previsto ajustado", value: formatCurrency(analytics.totalPlannedRevenue) },
+      { label: "Receita prevista média mensal", value: formatCurrency(analytics.monthlyRevenue) },
       { label: "Total recebido", value: formatCurrency(analytics.totalReceived) },
       { label: "Valor a receber", value: formatCurrency(analytics.receivableAmount) },
       { label: "Gastos pagos", value: formatCurrency(analytics.totalExpenses) },
@@ -203,6 +211,7 @@ export async function generateServiceContractAiAnalysis(
     expenses,
     receipts,
     fiscalDocumentsPage,
+    periods,
   ] = await Promise.all([
     getServiceContractExpenseAnalytics(id, branchId),
     getServiceContractReceiptAnalytics(id, branchId),
@@ -216,16 +225,18 @@ export async function generateServiceContractAiAnalysis(
           offset: 0,
         })
       : Promise.resolve(null),
+    listContractPeriods(id, branchId),
   ]);
   const analytics = serviceContractAnalytics(
     contract,
     expenseAnalytics,
     receiptAnalytics,
+    periods,
   );
   const presentedContract = presentServiceContract(contract);
 
   return {
-    schemaVersion: "1.1",
+    schemaVersion: "1.2",
     documentType: "service_contract_financial_analysis",
     generatedAt: new Date().toISOString(),
     language: "pt-BR",
@@ -234,7 +245,8 @@ export async function generateServiceContractAiAnalysis(
       "Este arquivo contem dados comerciais e deve ser compartilhado apenas com ferramentas de IA aprovadas pela empresa.",
     interpretationNotes: [
       "Todos os valores monetarios sao numeros em reais (BRL).",
-      "A receita mensal prevista e uma divisao linear do valor total pelo tempo aproximado do contrato.",
+      "A previsao inicial distribui o total pelos meses da vigencia, com ajuste de centavos no ultimo mes. Ajustes por periodo substituem apenas os meses selecionados.",
+      "O valor base original e preservado. Total previsto ajustado soma os valores de cada periodo; a receita mensal do resumo e a media desses valores.",
       "Receita recebida representa apenas valores efetivamente registrados pelos usuarios.",
       "Os gastos afetam o saldo total no mes da data registrada para o pagamento.",
       "Resultado de caixa mensal e o valor recebido no mes menos os gastos pagos no mesmo periodo.",
@@ -263,6 +275,7 @@ export async function generateServiceContractAiAnalysis(
     },
     financialSummary: {
       contractedValue: Number(contract.totalValue),
+      adjustedContractValue: Number(analytics.totalPlannedRevenue),
       plannedMonthlyRevenue: Number(analytics.monthlyRevenue),
       receivedRevenue: Number(analytics.totalReceived),
       receivableAmount: Number(analytics.receivableAmount),
@@ -374,11 +387,21 @@ export async function replaceServiceContract(
   input: ServiceContractPayload,
 ) {
   await ensureServiceContractRelations(branchId, input);
-  const contract = await updateServiceContract(
-    id,
-    branchId,
-    normalizeServiceContractInput(input),
-  );
+  const normalized = normalizeServiceContractInput(input);
+  const contract = await db.transaction(async (trx) => {
+    if (!(await lockServiceContract(id, branchId, trx))) return undefined;
+    const existing = await getServiceContractById(id, branchId, trx);
+    if (existing?.hasPeriodAdjustments && (
+      dateOnly(existing.startDate) !== normalized.startDate ||
+      dateOnly(existing.endDate) !== normalized.endDate ||
+      Number(existing.totalValue) !== normalized.totalValue ||
+      existing.valueCalculationMode !== normalized.valueCalculationMode ||
+      Number(existing.monthlyValue) !== Number(normalized.monthlyValue)
+    )) {
+      throw new AppError("Este contrato possui ajustes por periodo. Altere os valores em Valores por periodo no painel financeiro para preservar os demais meses.", 409);
+    }
+    return updateServiceContract(id, branchId, normalized, trx);
+  });
 
   if (!contract) {
     throw new AppError("Contrato de servico nao encontrado nesta filial.", 404);
@@ -542,19 +565,21 @@ function serviceContractAnalytics(
   receiptAnalytics: Awaited<
     ReturnType<typeof getServiceContractReceiptAnalytics>
   >,
+  storedPeriods: ContractPeriod[],
 ) {
-  const presented = presentServiceContract(contract);
-  const totalValue = Number(contract.totalValue);
+  const periods = storedPeriods.length ? storedPeriods : defaultContractPeriods(contract);
+  const totalValue = periods.reduce((sum, row) => sum + Math.round(Number(row.amount) * 100), 0) / 100;
   const totalExpenses = Number(contract.recordedExpenseTotal);
   const totalReceived = Number(receiptAnalytics.total);
-  const monthlyRevenue = Number(presented.averageMonthlyValue);
+  const monthlyRevenue = totalValue / periods.length;
+  const plannedByPeriod = new Map(periods.map((row) => [row.period, Number(row.amount)]));
   const monthlyExpenses = new Map(
     expenseAnalytics.monthly.map((month) => [month.period, Number(month.amount)]),
   );
   const monthlyReceipts = new Map(
     receiptAnalytics.monthly.map((month) => [month.period, Number(month.amount)]),
   );
-  const contractPeriods = contractMonthPeriods(contract.startDate, contract.endDate);
+  const contractPeriods = periods.map((row) => row.period);
   const allPeriods = Array.from(
     new Set([
       ...contractPeriods,
@@ -575,6 +600,7 @@ function serviceContractAnalytics(
 
   return {
     contractId: contract.id,
+    totalPlannedRevenue: totalValue.toFixed(2),
     monthlyRevenue: monthlyRevenue.toFixed(2),
     totalReceived: totalReceived.toFixed(2),
     receivableAmount: (totalValue - totalReceived).toFixed(2),
@@ -599,7 +625,7 @@ function serviceContractAnalytics(
     monthly: allPeriods.map((period) => {
       const expenses = monthlyExpenses.get(period) ?? 0;
       const receivedRevenue = monthlyReceipts.get(period) ?? 0;
-      const plannedRevenue = contractPeriods.includes(period) ? monthlyRevenue : 0;
+      const plannedRevenue = plannedByPeriod.get(period) ?? 0;
       cumulativeExpenses += expenses;
       cumulativeReceived += receivedRevenue;
 
@@ -631,30 +657,6 @@ function serviceContractAnalytics(
       };
     }),
   };
-}
-
-function contractMonthPeriods(
-  startDate: string | Date,
-  endDate: string | Date,
-) {
-  const start = new Date(`${dateOnly(startDate)}T00:00:00Z`);
-  const end = new Date(`${dateOnly(endDate)}T00:00:00Z`);
-  const periods: string[] = [];
-  const cursor = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
-  const finalPeriod = `${end.getUTCFullYear()}-${String(end.getUTCMonth() + 1).padStart(2, "0")}`;
-
-  while (periods.length < 120) {
-    const period = `${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth() + 1).padStart(2, "0")}`;
-    periods.push(period);
-
-    if (period === finalPeriod) {
-      break;
-    }
-
-    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
-  }
-
-  return periods;
 }
 
 function expenseCategoryLabel(category: ServiceContractExpenseCategory) {

@@ -11363,6 +11363,113 @@ describe("catalog routes", () => {
     assert.equal(blockedAiAnalysis.status, 404);
   });
 
+  it("adjusts contract months and future rates without rewriting past periods or receipts", async () => {
+    const client = await request<Client>("/clients", {
+      method: "POST", body: { personType: "PJ", name: "Cliente reajuste" },
+    });
+    const input = {
+      clientId: client.body.data?.id, fiscalServiceId: null, name: "Contrato reajustavel",
+      contractNumber: null, valueCalculationMode: "MONTHLY", monthlyValue: 1000,
+      startDate: "2027-01-01", endDate: "2027-12-31", status: "ACTIVE", notes: null,
+    };
+    const created = await request<ServiceContract>("/service-contracts", { method: "POST", body: input });
+    assert.equal(created.status, 201);
+    const path = `/service-contracts/${created.body.data?.id}`;
+    type Periods = { periods: Array<{ period: string; amount: string }>; history: Array<{
+      reason: string; userName: string; changes: Array<{ period: string; before: string; after: string }>;
+    }> };
+    const initial = await request<Periods>(`${path}/periods`);
+    assert.equal(initial.body.data?.periods.length, 12);
+    assert.ok(initial.body.data?.periods.every((row) => row.amount === "1000.00"));
+    await request(`${path}/receipts`, { method: "POST", body: {
+      description: "Recebimento original", amount: 1000, receivedDate: "2027-01-15", notes: null,
+    } });
+    await request(`${path}/expenses`, { method: "POST", body: {
+      category: "OTHER", description: "Gasto original", amount: 200, expenseDate: "2027-02-01", notes: null,
+    } });
+    const single = await request<Periods>(`${path}/periods`, { method: "PUT", body: {
+      period: "2027-02", amount: 800, scope: "SINGLE", reason: "Reducao pontual",
+    } });
+    assert.equal(single.status, 200, JSON.stringify(single.body));
+    assert.deepEqual(single.body.data?.periods.slice(0, 3).map((row) => row.amount), ["1000.00", "800.00", "1000.00"]);
+    const future = await request<Periods>(`${path}/periods`, { method: "PUT", body: {
+      period: "2027-07", amount: 1200, scope: "FROM_PERIOD", reason: "Reajuste semestral",
+    } });
+    assert.equal(future.status, 200);
+    assert.deepEqual(future.body.data?.periods.slice(0, 6), single.body.data?.periods.slice(0, 6));
+    assert.ok(future.body.data?.periods.slice(6).every((row) => row.amount === "1200.00"));
+    assert.equal(future.body.data?.history.length, 2);
+    assert.equal(future.body.data?.history[0].userName, "Administrador de teste");
+    assert.equal(future.body.data?.history[0].changes.length, 6);
+    assert.deepEqual(future.body.data?.history[1].changes, [{ period: "2027-02", before: "1000.00", after: "800.00" }]);
+    const analytics = await request<ServiceContractAnalytics & { totalPlannedRevenue: string }>(`${path}/analytics`);
+    assert.equal(analytics.body.data?.totalPlannedRevenue, "13000.00");
+    assert.equal(analytics.body.data?.totalReceived, "1000.00");
+    assert.equal(analytics.body.data?.receivableAmount, "12000.00");
+    assert.equal(analytics.body.data?.remainingValue, "12800.00");
+    assert.equal(analytics.body.data?.actualCashResult, "800.00");
+    assert.equal(analytics.body.data?.monthly[1].plannedRevenue, "800.00");
+    const show = await request<ServiceContract & { adjustedTotalValue: string; hasPeriodAdjustments: boolean }>(path);
+    assert.equal(show.body.data?.totalValue, "12000.00");
+    assert.equal(show.body.data?.adjustedTotalValue, "13000.00");
+    assert.equal(show.body.data?.hasPeriodAdjustments, true);
+    assert.equal(show.body.data?.remainingValue, "12800.00");
+    const json = await requestRaw(`${path}/analysis.json`);
+    const exported = JSON.parse(json.body.toString());
+    assert.equal(exported.financialSummary.adjustedContractValue, 13000);
+    assert.equal(exported.monthlyEvolution[1].plannedRevenue, 800);
+    const pdf = await requestRaw(`${path}/report.pdf`);
+    assert.equal(pdf.status, 200);
+    assert.equal(pdf.contentType, "application/pdf");
+    const unchanged = await request(path, { method: "PUT", body: { ...input, name: "Nome atualizado" } });
+    assert.equal(unchanged.status, 200);
+    for (const changes of [{ monthlyValue: 1300 }, { endDate: "2028-01-31" }]) {
+      const blocked = await request(path, { method: "PUT", body: { ...input, ...changes } });
+      assert.equal(blocked.status, 409);
+    }
+    for (const body of [
+      { period: "2028-01", amount: 1000, reason: "Fora da vigencia" },
+      { period: "2027-13", amount: 1000, reason: "Mes invalido" },
+      { period: "2027-03", amount: -1, reason: "Negativo" },
+      { period: "2027-03", amount: 1.234, reason: "Precisao" },
+      { period: "2027-03", amount: 1000, reason: " " },
+    ]) {
+      const invalid = await request(`${path}/periods`, { method: "PUT", body: { ...body, scope: "SINGLE" } });
+      assert.equal(invalid.status, 422, JSON.stringify(invalid.body));
+    }
+    const branch = await request<Branch>("/branches", { method: "POST", body: { name: "Filial reajuste", code: "REAJ" } });
+    assert.ok(branch.body.data?.id);
+    const blocked = await request(`${path}/periods`, { method: "PUT", headers: { "x-active-branch-id": branch.body.data.id }, body: {
+      period: "2027-07", amount: 1, scope: "FROM_PERIOD", reason: "Outra filial",
+    } });
+    assert.equal(blocked.status, 404);
+    const blockedRead = await request(`${path}/periods`, { headers: { "x-active-branch-id": branch.body.data.id } });
+    assert.equal(blockedRead.status, 404);
+    const unchangedPeriods = await request<Periods>(`${path}/periods`);
+    assert.deepEqual(unchangedPeriods.body.data, future.body.data);
+  });
+
+  it("reconciles cents and preserves concurrent adjustments to separate contract months", async () => {
+    const client = await request<Client>("/clients", { method: "POST", body: { personType: "PJ", name: "Cliente centavos" } });
+    const contract = await request<ServiceContract>("/service-contracts", { method: "POST", body: {
+      clientId: client.body.data?.id, fiscalServiceId: null, name: "Contrato centavos", contractNumber: null,
+      totalValue: 100000, startDate: "2027-01-01", endDate: "2027-12-31", status: "ACTIVE", notes: null,
+    } });
+    const path = `/service-contracts/${contract.body.data?.id}`;
+    const initial = await request<{ periods: Array<{ period: string; amount: string }> }>(`${path}/periods`);
+    assert.equal(initial.body.data?.periods[0].amount, "8333.33");
+    assert.equal(initial.body.data?.periods[11].amount, "8333.37");
+    assert.equal(initial.body.data?.periods.reduce((sum, row) => sum + Math.round(Number(row.amount) * 100), 0), 10000000);
+    const results = await Promise.all(["2027-02", "2027-03"].map((period) => request(`${path}/periods`, {
+      method: "PUT", body: { period, amount: 0, scope: "SINGLE", reason: "Sem faturamento neste mes" },
+    })));
+    assert.ok(results.every((result) => result.status === 200));
+    const final = await request<{ periods: Array<{ period: string; amount: string }>; history: unknown[] }>(`${path}/periods`);
+    assert.deepEqual(final.body.data?.periods.slice(1, 3).map((row) => row.amount), ["0.00", "0.00"]);
+    assert.equal(final.body.data?.periods[11].amount, "8333.37");
+    assert.equal(final.body.data?.history.length, 2);
+  });
+
   it("requires service contract permission from employees", async () => {
     const client = await request<Client>("/clients", {
       method: "POST",
@@ -11431,6 +11538,11 @@ describe("catalog routes", () => {
       `/service-contracts/${contract.body.data?.id}/analysis.json`,
       { cookie: blockedLogin.cookie },
     );
+    const blockedPeriods = await request(`/service-contracts/${contract.body.data?.id}/periods`, {
+      method: "PUT", cookie: blockedLogin.cookie,
+      body: { period: "2026-12", amount: 100, scope: "SINGLE", reason: "Sem permissao" },
+    });
+    assert.equal(blockedPeriods.status, 403);
     const allowedExport = await requestRaw(
       `/service-contracts/${contract.body.data?.id}/analysis.json`,
       { cookie: allowedLogin.cookie },

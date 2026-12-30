@@ -437,7 +437,8 @@ export function ServiceContractsPage({
               header: 'Valor do contrato',
               render: (contract) => (
                 <div className='grid gap-1'>
-                  <strong>{formatCurrency(contract.totalValue)}</strong>
+                  <strong>{formatCurrency(contract.adjustedTotalValue)}</strong>
+                  {contract.hasPeriodAdjustments ? <span className='text-xs text-[#5f665f]'>Ajustado por período · base original {formatCurrency(contract.totalValue)}</span> : null}
                   <span className='text-xs text-[#5f665f]'>
                     {contract.valueCalculationMode === 'MONTHLY'
                       ? 'Mensal informado: '
@@ -636,6 +637,7 @@ function ServiceContractFormDialog({
               />
               <TextField
                 helperText='Escolha qual valor será usado como base do cálculo.'
+                disabled={editingContract?.hasPeriodAdjustments}
                 label='Forma de informar o valor'
                 select
                 value={form.valueCalculationMode}
@@ -663,6 +665,7 @@ function ServiceContractFormDialog({
               </TextField>
               <TextField
                 label='Data inicial'
+                disabled={editingContract?.hasPeriodAdjustments}
                 required
                 slotProps={{ inputLabel: { shrink: true } }}
                 type='date'
@@ -671,6 +674,7 @@ function ServiceContractFormDialog({
               />
               <TextField
                 label='Data final'
+                disabled={editingContract?.hasPeriodAdjustments}
                 required
                 slotProps={{ inputLabel: { shrink: true } }}
                 type='date'
@@ -678,6 +682,7 @@ function ServiceContractFormDialog({
                 onChange={(event) => change('endDate', event.target.value)}
               />
               <TextField
+                disabled={editingContract?.hasPeriodAdjustments}
                 helperText={
                   form.valueCalculationMode === 'MONTHLY'
                     ? 'O total será recalculado quando o período mudar.'
@@ -706,6 +711,7 @@ function ServiceContractFormDialog({
                 }
               />
             </div>
+            {editingContract?.hasPeriodAdjustments ? <Alert severity='info'>Este contrato tem valores ajustados por mês. Para alterar a previsão, use Valores por período no painel financeiro. A base original e a vigência ficam preservadas.</Alert> : null}
             {valueReference ? (
               <div className='rounded-lg border border-[#dbe3df] bg-[#f7f9f8] px-4 py-3 text-sm text-[#2c281e]'>
                 <strong className='block text-[#203466]'>
@@ -806,7 +812,8 @@ function ServiceContractDrawer({
               </strong>
             </DrawerSection>
             <DrawerSection icon={<CircleDollarSign size={15} />} title='Valor'>
-              <strong>{formatCurrency(contract.totalValue)}</strong>
+              <strong>{formatCurrency(contract.adjustedTotalValue)}</strong>
+              {contract.hasPeriodAdjustments ? <InlineNote>Ajustado por período · base original {formatCurrency(contract.totalValue)}</InlineNote> : null}
               <InlineNote>
                 {contract.valueCalculationMode === 'MONTHLY'
                   ? 'Valor mensal informado de '

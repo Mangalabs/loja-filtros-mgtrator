@@ -855,6 +855,8 @@ export type ServiceContract = {
   name: string;
   contractNumber: string | null;
   totalValue: string;
+  adjustedTotalValue: string;
+  hasPeriodAdjustments: boolean;
   valueCalculationMode: ServiceContractValueCalculationMode;
   monthlyValue: string | null;
   startDate: string;
@@ -965,6 +967,7 @@ export type ServiceContractReceiptAttachment = {
 
 export type ServiceContractAnalytics = {
   contractId: string;
+  totalPlannedRevenue: string;
   monthlyRevenue: string;
   totalReceived: string;
   receivableAmount: string;
@@ -997,6 +1000,17 @@ export type ServiceContractAnalytics = {
     category: ServiceContractExpenseCategory;
     amount: string;
     percentage: string;
+  }>;
+};
+
+export type ServiceContractPeriods = {
+  periods: Array<{ period: string; amount: string }>;
+  history: Array<{
+    id: string;
+    userName: string;
+    createdAt: string;
+    reason: string;
+    changes: Array<{ period: string; before: string; after: string }>;
   }>;
 };
 

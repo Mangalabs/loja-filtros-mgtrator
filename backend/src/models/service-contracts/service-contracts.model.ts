@@ -1,4 +1,5 @@
 import { db } from "../../database/knex.js";
+import type { Knex } from "knex";
 
 export type ServiceContractStatus =
   | "DRAFT"
@@ -21,6 +22,8 @@ export type ServiceContract = {
   name: string;
   contractNumber: string | null;
   totalValue: string;
+  adjustedTotalValue: string;
+  hasPeriodAdjustments: boolean;
   valueCalculationMode: ServiceContractValueCalculationMode;
   monthlyValue: string | null;
   startDate: string;
@@ -129,8 +132,9 @@ export async function listServiceContracts(filters: {
 export async function getServiceContractById(
   id: string,
   branchId: string,
+  connection: Knex = db,
 ) {
-  return serviceContractsQuery(branchId)
+  return serviceContractsQuery(branchId, connection)
     .where({
       "service_contracts.id": id,
       "service_contracts.branch_id": branchId,
@@ -168,8 +172,9 @@ export async function updateServiceContract(
   id: string,
   branchId: string,
   input: ServiceContractInput,
+  connection: Knex = db,
 ) {
-  const [updated] = await db("service_contracts")
+  const [updated] = await connection("service_contracts")
     .where({ id, branch_id: branchId })
     .update({
       client_id: input.clientId,
@@ -188,7 +193,7 @@ export async function updateServiceContract(
     .returning("id");
 
   return updated
-    ? requireServiceContractById(updated.id, branchId)
+    ? getServiceContractById(updated.id, branchId, connection)
     : undefined;
 }
 
@@ -296,8 +301,15 @@ export async function getServiceContractAttachment(
     ]);
 }
 
-function serviceContractsQuery(branchId: string) {
-  const expenseSummary = db("service_contract_expenses")
+export async function lockServiceContract(id: string, branchId: string, trx: Knex.Transaction) {
+  return trx("service_contracts").where({ id, branch_id: branchId }).forUpdate().first("id");
+}
+
+function serviceContractsQuery(branchId: string, connection: Knex = db) {
+  const periodSummary = connection("service_contract_periods")
+    .where("branch_id", branchId).select("service_contract_id")
+    .sum({ total: "amount" }).groupBy("service_contract_id").as("period_summary");
+  const expenseSummary = connection("service_contract_expenses")
     .select("service_contract_id")
     .where("branch_id", branchId)
     .sum({ recorded_expense_total: "amount" })
@@ -305,7 +317,8 @@ function serviceContractsQuery(branchId: string) {
     .groupBy("service_contract_id")
     .as("service_contract_expense_summary");
 
-  return db("service_contracts")
+  return connection("service_contracts")
+    .leftJoin(periodSummary, "period_summary.service_contract_id", "service_contracts.id")
     .join("clients", "clients.id", "service_contracts.client_id")
     .leftJoin(
       "fiscal_services",
@@ -330,11 +343,13 @@ function serviceContractsQuery(branchId: string) {
     )
     .select<ServiceContract[]>(serviceContractColumns)
     .select({
+      adjustedTotalValue: connection.raw("coalesce(period_summary.total, service_contracts.total_value)"),
+      hasPeriodAdjustments: connection.raw("period_summary.service_contract_id is not null"),
       recordedExpenseTotal: db.raw(
         "coalesce(service_contract_expense_summary.recorded_expense_total, 0)",
       ),
       remainingValue: db.raw(
-        "service_contracts.total_value - coalesce(service_contract_expense_summary.recorded_expense_total, 0)",
+        "coalesce(period_summary.total, service_contracts.total_value) - coalesce(service_contract_expense_summary.recorded_expense_total, 0)",
       ),
       expenseCount: db.raw(
         "coalesce(service_contract_expense_summary.expense_count, 0)::integer",
