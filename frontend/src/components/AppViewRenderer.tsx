@@ -88,6 +88,7 @@ import {
 import { PurchaseInvoicesPage } from "../views/stock/PurchaseInvoicesPage";
 import type { useStockActions } from "../views/stock/useStockActions";
 import { CustomerServicePage } from "../views/customer-service/CustomerServicePage";
+import { ServiceContractsPage } from "../views/services/ServiceContractsPage";
 
 type AppViewRendererProps = {
   activeBranchId: string;
@@ -614,6 +615,7 @@ export function AppViewRenderer({
     ),
     "service-fiscal-document": (
       <ServiceFiscalDocumentPage
+        activeBranchId={activeBranchId}
         clients={clients}
         documents={serviceFiscalDocuments}
         drafts={serviceFiscalDocumentDrafts}
@@ -626,6 +628,12 @@ export function AppViewRenderer({
           financeActions.deleteServiceFiscalDocumentDraft(draft)
         }
         onIssue={(input) => financeActions.issueServiceFiscalDocument(input)}
+        onLinkContract={(document, serviceContractId) =>
+          financeActions.linkServiceFiscalDocumentContract(
+            document,
+            serviceContractId,
+          )
+        }
         onPreview={(input) =>
           financeActions.previewServiceFiscalDocument(input)
         }
@@ -641,6 +649,14 @@ export function AppViewRenderer({
         onSync={(document) =>
           financeActions.syncServiceFiscalDocument(document)
         }
+      />
+    ),
+    "service-contracts": (
+      <ServiceContractsPage
+        activeBranchId={activeBranchId}
+        canViewFiscalDocuments={canAccessView(user, "service-fiscal-document")}
+        clients={clients}
+        fiscalServices={fiscalServices}
       />
     ),
     "cash-register": (

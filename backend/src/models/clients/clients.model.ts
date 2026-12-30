@@ -138,6 +138,9 @@ export async function clientHasOperationalReferences(
     db("pickup_reservations")
       .where({ client_id: id, branch_id: branchId })
       .first("id"),
+    db("service_contracts")
+      .where({ client_id: id, branch_id: branchId })
+      .first("id"),
   ]);
 
   return references.some(Boolean);

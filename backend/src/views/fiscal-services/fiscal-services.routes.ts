@@ -66,6 +66,7 @@ fiscalServicesRoutes.get(
   requireAnyPermission([
     "MANAGE_FISCAL_SETTINGS",
     "MANAGE_FISCAL_DOCUMENTS",
+    "MANAGE_SERVICE_CONTRACTS",
   ]),
   async (request, response) => {
     response.status(200).json(

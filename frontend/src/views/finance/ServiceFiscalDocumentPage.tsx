@@ -9,13 +9,16 @@ import TextField from '@mui/material/TextField'
 import { Ban, ExternalLink, FileText, RefreshCw, Save, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import type {
+  ApiResult,
   Client,
   FiscalService,
   FiscalSettings,
   ServiceFiscalDocument,
+  ServiceFiscalDocumentContractOption,
   ServiceFiscalDocumentDraft,
   ServiceFiscalDocumentInput,
 } from '../../api'
+import { apiGet } from '../../api'
 import {
   FormCard,
   FormGrid,
@@ -30,6 +33,7 @@ import { usePaginatedRows } from '../../hooks/usePaginatedRows'
 import { issRateInputProps, positiveMoneyInputProps } from '../../utils/numericInput'
 
 type DraftForm = {
+  serviceContractId: string
   serviceId: string
   competenceDate: string
   serviceDescription: string
@@ -43,6 +47,7 @@ type DraftForm = {
 }
 
 export function ServiceFiscalDocumentPage({
+  activeBranchId,
   clients,
   documents,
   drafts,
@@ -51,11 +56,13 @@ export function ServiceFiscalDocumentPage({
   onDelete,
   onCancel,
   onIssue,
+  onLinkContract,
   onPreview,
   onSave,
   onShare,
   onSync,
 }: {
+  activeBranchId: string
   clients: Client[]
   documents: ServiceFiscalDocument[]
   drafts: ServiceFiscalDocumentDraft[]
@@ -68,6 +75,10 @@ export function ServiceFiscalDocumentPage({
   onDelete: (draft: ServiceFiscalDocumentDraft) => Promise<unknown> | unknown
   onIssue: (
     input: ServiceFiscalDocumentInput,
+  ) => Promise<ServiceFiscalDocument | null> | ServiceFiscalDocument | null
+  onLinkContract: (
+    document: ServiceFiscalDocument,
+    serviceContractId: string | null,
   ) => Promise<ServiceFiscalDocument | null> | ServiceFiscalDocument | null
   onPreview: (input: ServiceFiscalDocumentInput) => Promise<unknown> | unknown
   onSave: (
@@ -91,6 +102,10 @@ export function ServiceFiscalDocumentPage({
     [clients],
   )
   const [selectedDraft, setSelectedDraft] = useState<ServiceFiscalDocumentDraft>()
+  const [contractOptions, setContractOptions] = useState<
+    ServiceFiscalDocumentContractOption[]
+  >([])
+  const [contractOptionsError, setContractOptionsError] = useState('')
   const [form, setForm] = useState<DraftForm>(() => emptyForm(settings))
   const [submitting, setSubmitting] = useState(false)
   const [pendingAction, setPendingAction] = useState<'issue' | 'preview' | 'save'>()
@@ -99,6 +114,8 @@ export function ServiceFiscalDocumentPage({
   const [syncError, setSyncError] = useState('')
   const [historySyncingId, setHistorySyncingId] = useState<string>()
   const [historySyncError, setHistorySyncError] = useState('')
+  const [historyLinkingId, setHistoryLinkingId] = useState<string>()
+  const [historyLinkError, setHistoryLinkError] = useState('')
   const [cancellationTarget, setCancellationTarget] =
     useState<ServiceFiscalDocument>()
   const [cancellationReason, setCancellationReason] = useState('')
@@ -106,6 +123,9 @@ export function ServiceFiscalDocumentPage({
   const submittingRef = useRef(false)
   const onSyncRef = useRef(onSync)
   const selectedService = services.find((service) => service.id === form.serviceId)
+  const selectedContract = contractOptions.find(
+    (contract) => contract.id === form.serviceContractId,
+  )
   const selectedClient = clients.find((client) => client.id === form.clientId)
   const readinessIssues = serviceFiscalReadinessIssues(
     settings,
@@ -121,6 +141,36 @@ export function ServiceFiscalDocumentPage({
   useEffect(() => {
     onSyncRef.current = onSync
   }, [onSync])
+
+  useEffect(() => {
+    let active = true
+
+    setContractOptions([])
+    setContractOptionsError('')
+
+    apiGet<ApiResult<ServiceFiscalDocumentContractOption[]>>(
+      '/service-fiscal-documents/service-contract-options',
+    )
+      .then((result) => {
+        if (active) {
+          setContractOptions(result.data)
+          setContractOptionsError('')
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setContractOptionsError(
+            error instanceof Error
+              ? error.message
+              : 'Não foi possível carregar os contratos de serviço.',
+          )
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [activeBranchId])
 
   useEffect(() => {
     if (!issuedDocument || issuedDocument.status !== 'PROCESSING') {
@@ -322,6 +372,30 @@ export function ServiceFiscalDocumentPage({
     }
   }
 
+  async function linkHistoryDocument(
+    document: ServiceFiscalDocument,
+    contract: ServiceFiscalDocumentContractOption | null,
+  ) {
+    if (historyLinkingId) {
+      return
+    }
+
+    setHistoryLinkingId(document.id)
+
+    try {
+      await onLinkContract(document, contract?.id ?? null)
+      setHistoryLinkError('')
+    } catch (error) {
+      setHistoryLinkError(
+        error instanceof Error
+          ? error.message
+          : 'Não foi possível atualizar o contrato da NFS-e.',
+      )
+    } finally {
+      setHistoryLinkingId(undefined)
+    }
+  }
+
   async function cancelAuthorizedDocument() {
     if (
       !cancellationTarget ||
@@ -458,6 +532,29 @@ export function ServiceFiscalDocumentPage({
 
         <FormCard>
           <h3 className='m-0 text-base font-bold text-[#2c281e]'>Serviço</h3>
+          <Autocomplete
+            getOptionLabel={contractOptionLabel}
+            isOptionEqualToValue={(option, value) => option.id === value.id}
+            noOptionsText='Nenhum contrato de serviço disponível'
+            options={contractOptions}
+            value={selectedContract ?? null}
+            onChange={(_event, value) =>
+              setForm((current) => ({
+                ...current,
+                serviceContractId: value?.id ?? '',
+              }))
+            }
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                helperText='Opcional. Organiza esta NFS-e no contrato correspondente.'
+                label='Contrato de serviço'
+              />
+            )}
+          />
+          {contractOptionsError ? (
+            <Alert severity='warning'>{contractOptionsError}</Alert>
+          ) : null}
           <FormRow>
             <Autocomplete
               getOptionLabel={(option) => `${option.name} · ${option.nationalTaxCode}`}
@@ -705,6 +802,48 @@ export function ServiceFiscalDocumentPage({
               ),
             },
             {
+              header: 'Contrato',
+              render: (document: ServiceFiscalDocument) => {
+                const currentContract = contractOptions.find(
+                  (contract) => contract.id === document.serviceContractId,
+                )
+
+                return (
+                  <div className='min-w-[230px]'>
+                    <Autocomplete
+                      disabled={Boolean(historyLinkingId)}
+                      getOptionLabel={contractOptionLabel}
+                      isOptionEqualToValue={(option, value) =>
+                        option.id === value.id
+                      }
+                      noOptionsText='Nenhum contrato disponível'
+                      options={contractOptions}
+                      size='small'
+                      value={currentContract ?? null}
+                      onChange={(_event, value) =>
+                        void linkHistoryDocument(document, value)
+                      }
+                      renderInput={(params) => (
+                        <TextField
+                          {...params}
+                          label={
+                            historyLinkingId === document.id
+                              ? 'Salvando...'
+                              : 'Vincular contrato'
+                          }
+                        />
+                      )}
+                    />
+                    {!currentContract && document.serviceContractName ? (
+                      <span className='text-xs text-[#5f665f]'>
+                        {document.serviceContractName}
+                      </span>
+                    ) : null}
+                  </div>
+                )
+              },
+            },
+            {
               header: 'Emissão',
               render: (document: ServiceFiscalDocument) =>
                 new Date(document.issuedAt).toLocaleString('pt-BR'),
@@ -765,6 +904,9 @@ export function ServiceFiscalDocumentPage({
         {historySyncError ? (
           <Alert severity='warning'>{historySyncError}</Alert>
         ) : null}
+        {historyLinkError ? (
+          <Alert severity='warning'>{historyLinkError}</Alert>
+        ) : null}
         {cancellationTarget ? (
           <FormCard>
             <strong>Cancelar NFS-e {cancellationTarget.nfseNumber ?? cancellationTarget.dpsNumber}</strong>
@@ -819,6 +961,7 @@ function serviceFiscalIssueFeedback(document: ServiceFiscalDocument) {
 
 function emptyForm(settings: FiscalSettings | null): DraftForm {
   return {
+    serviceContractId: '',
     serviceId: '',
     competenceDate: localDate(),
     serviceDescription: '',
@@ -834,6 +977,7 @@ function emptyForm(settings: FiscalSettings | null): DraftForm {
 
 function formFromDraft(draft: ServiceFiscalDocumentDraft): DraftForm {
   return {
+    serviceContractId: draft.payload.serviceContractId ?? '',
     serviceId: draft.payload.serviceId,
     competenceDate: draft.payload.competenceDate,
     serviceDescription: draft.payload.serviceDescription,
@@ -852,6 +996,7 @@ function serviceFiscalDocumentInput(
   client: Client,
 ): ServiceFiscalDocumentInput {
   return {
+    serviceContractId: form.serviceContractId || null,
     serviceId: form.serviceId,
     competenceDate: form.competenceDate,
     serviceDescription: form.serviceDescription.trim(),
@@ -877,6 +1022,17 @@ function serviceFiscalDocumentInput(
       municipalityIbgeCode: form.municipalityIbgeCode,
     },
   }
+}
+
+function contractOptionLabel(option: ServiceFiscalDocumentContractOption) {
+  return [
+    option.name,
+    option.contractNumber ? `Nº ${option.contractNumber}` : null,
+    option.clientName,
+    option.status === 'CANCELLED' ? 'Cancelado' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 function clientAddressComplete(client: Client) {

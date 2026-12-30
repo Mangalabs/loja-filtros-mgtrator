@@ -439,6 +439,143 @@ type Client = {
   active: boolean;
 };
 
+type ServiceContract = {
+  id: string;
+  branchId: string;
+  clientId: string;
+  clientName: string;
+  clientDocument: string | null;
+  fiscalServiceId: string | null;
+  fiscalServiceName: string | null;
+  createdByUserId: string;
+  createdByUserName: string;
+  name: string;
+  contractNumber: string | null;
+  totalValue: string;
+  valueCalculationMode: "TOTAL" | "MONTHLY";
+  monthlyValue: string | null;
+  startDate: string;
+  endDate: string;
+  durationMonths: number;
+  averageMonthlyValue: string;
+  status: "DRAFT" | "ACTIVE" | "COMPLETED" | "CANCELLED";
+  notes: string | null;
+  attachmentFileName: string | null;
+  attachmentSize: number | null;
+  attachmentUploadedAt: string | null;
+  attachmentUploadedByUserId: string | null;
+  attachmentUploadedByUserName: string | null;
+  recordedExpenseTotal: string;
+  remainingValue: string;
+  expenseCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type ServiceContractExpense = {
+  id: string;
+  branchId: string;
+  serviceContractId: string;
+  createdByUserId: string;
+  createdByUserName: string;
+  updatedByUserId: string;
+  updatedByUserName: string;
+  category: string;
+  description: string;
+  amount: string;
+  expenseDate: string;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type ServiceContractExpensePage = {
+  items: ServiceContractExpense[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+};
+
+type ServiceContractReceipt = {
+  id: string;
+  branchId: string;
+  serviceContractId: string;
+  createdByUserId: string;
+  createdByUserName: string;
+  updatedByUserId: string;
+  updatedByUserName: string;
+  description: string;
+  amount: string;
+  receivedDate: string;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type ServiceContractReceiptPage = {
+  items: ServiceContractReceipt[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+};
+
+type ServiceContractReceiptAttachment = {
+  id: string;
+  branchId: string;
+  serviceContractId: string;
+  serviceContractReceiptId: string;
+  uploadedByUserId: string;
+  uploadedByUserName: string;
+  fileName: string;
+  mimeType: "application/pdf" | "application/xml";
+  fileSize: number;
+  createdAt: string;
+};
+
+type ServiceContractAnalytics = {
+  contractId: string;
+  monthlyRevenue: string;
+  totalReceived: string;
+  receivableAmount: string;
+  totalExpenses: string;
+  remainingValue: string;
+  actualCashResult: string;
+  receiptProgressPercentage: string;
+  costPercentage: string;
+  remainingPercentage: string;
+  elapsedContractMonths: number;
+  averageMonthlyReceived: string;
+  averageMonthlyExpense: string;
+  averageMonthlyResult: string;
+  averageMonthlyCashResult: string;
+  monthly: Array<{
+    period: string;
+    plannedRevenue: string;
+    receivedRevenue: string;
+    expenses: string;
+    result: string;
+    cashResult: string;
+    plannedVariance: string;
+    cumulativeReceived: string;
+    remainingContractValue: string;
+  }>;
+  categories: Array<{
+    category: string;
+    amount: string;
+    percentage: string;
+  }>;
+};
+
+type ServiceContractPage = {
+  items: ServiceContract[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+};
+
 type User = {
   id: string;
   name: string;
@@ -913,7 +1050,7 @@ before(async () => {
     extension: "cjs",
   });
   await db.raw(
-    "truncate table whatsapp_webhook_events, whatsapp_contacts, whatsapp_messages, whatsapp_conversations, whatsapp_channels, auth_events, commercial_settings, service_fiscal_documents, service_fiscal_document_drafts, manual_fiscal_document_drafts, quote_form_drafts, fiscal_services, fiscal_settings, fiscal_documents, cash_register_sessions, purchase_invoices, product_suppliers, products, product_groups, suppliers, brands, clients cascade",
+    "truncate table whatsapp_webhook_events, whatsapp_contacts, whatsapp_messages, whatsapp_conversations, whatsapp_channels, auth_events, commercial_settings, service_contract_receipt_attachments, service_contract_receipts, service_contract_expenses, service_contracts, service_fiscal_documents, service_fiscal_document_drafts, manual_fiscal_document_drafts, quote_form_drafts, fiscal_services, fiscal_settings, fiscal_documents, cash_register_sessions, purchase_invoices, product_suppliers, products, product_groups, suppliers, brands, clients cascade",
   );
   await db("auth_events").del();
   await db("users").del();
@@ -958,7 +1095,7 @@ beforeEach(async () => {
   env.fiscal.provider = "mock";
 
   await db.raw(
-    "truncate table whatsapp_webhook_events, whatsapp_contacts, whatsapp_messages, whatsapp_conversations, whatsapp_channels, auth_events, commercial_settings, service_fiscal_documents, service_fiscal_document_drafts, manual_fiscal_document_drafts, quote_form_drafts, fiscal_services, fiscal_settings, fiscal_documents, cash_register_sessions, purchase_invoices, product_suppliers, products, product_groups, suppliers, brands, clients cascade",
+    "truncate table whatsapp_webhook_events, whatsapp_contacts, whatsapp_messages, whatsapp_conversations, whatsapp_channels, auth_events, commercial_settings, service_contract_receipt_attachments, service_contract_receipts, service_contract_expenses, service_contracts, service_fiscal_documents, service_fiscal_document_drafts, manual_fiscal_document_drafts, quote_form_drafts, fiscal_services, fiscal_settings, fiscal_documents, cash_register_sessions, purchase_invoices, product_suppliers, products, product_groups, suppliers, brands, clients cascade",
   );
   await db("payment_methods").update({ active: true });
 });
@@ -10589,6 +10726,733 @@ describe("catalog routes", () => {
     assert.equal(blockedStatus.status, 404);
   });
 
+  it("creates, filters and updates service contracts and expenses", async () => {
+    const client = await request<Client>("/clients", {
+      method: "POST",
+      body: {
+        personType: "PJ",
+        name: "Mineradora Contratante",
+        document: "12345678000190",
+      },
+    });
+    const service = await request<FiscalService>("/fiscal-services", {
+      method: "POST",
+      body: {
+        name: "Manutencao de maquinas",
+        nationalTaxCode: "140101",
+        nbsCode: "120018900",
+        description: null,
+        issRate: 2,
+      },
+    });
+    assert.equal(service.status, 201, JSON.stringify(service.body));
+    const created = await request<ServiceContract>("/service-contracts", {
+      method: "POST",
+      body: {
+        clientId: client.body.data?.id,
+        fiscalServiceId: service.body.data?.id,
+        name: "Manutencao da frota amarela",
+        contractNumber: "CTR-2026-001",
+        totalValue: 150000.5,
+        startDate: "2026-12-01",
+        endDate: "2027-11-30",
+        status: "ACTIVE",
+        notes: "Atendimento nas instalacoes do cliente.",
+      },
+    });
+    const expense = await request<ServiceContractExpense>(
+      `/service-contracts/${created.body.data?.id}/expenses`,
+      {
+        method: "POST",
+        body: {
+          category: "MATERIALS",
+          description: "Pecas aplicadas na manutencao",
+          amount: 1200.5,
+          expenseDate: "2026-12-10",
+          notes: "Primeira visita tecnica.",
+        },
+      },
+    );
+    const receipt = await request<ServiceContractReceipt>(
+      `/service-contracts/${created.body.data?.id}/receipts`,
+      {
+        method: "POST",
+        body: {
+          description: "Primeira parcela do contrato",
+          amount: 12500.04,
+          receivedDate: "2026-12-12",
+          notes: "Recebimento bancario confirmado.",
+        },
+      },
+    );
+    const receiptPdfContent = Buffer.from("%PDF-1.7\nnota fiscal de servico");
+    const receiptPdfAttachment =
+      await requestRawFileJson<ServiceContractReceiptAttachment>(
+        `/service-contracts/${created.body.data?.id}/receipts/${receipt.body.data?.id}/attachments?filename=${encodeURIComponent("NFS-e 123.pdf")}`,
+        receiptPdfContent,
+        "application/pdf",
+      );
+    const receiptXmlContent = Buffer.from(
+      '<?xml version="1.0" encoding="UTF-8"?><CompNfse><Numero>123</Numero></CompNfse>',
+    );
+    const receiptXmlAttachment =
+      await requestRawFileJson<ServiceContractReceiptAttachment>(
+        `/service-contracts/${created.body.data?.id}/receipts/${receipt.body.data?.id}/attachments?filename=${encodeURIComponent("NFS-e 123.xml")}`,
+        receiptXmlContent,
+        "text/xml; charset=utf-8",
+      );
+    const receiptAttachments = await request<
+      ServiceContractReceiptAttachment[]
+    >(
+      `/service-contracts/${created.body.data?.id}/receipts/${receipt.body.data?.id}/attachments`,
+    );
+    const downloadedReceiptPdf = await requestRaw(
+      `/service-contracts/${created.body.data?.id}/receipts/${receipt.body.data?.id}/attachments/${receiptPdfAttachment.body.data?.id}`,
+    );
+    const invalidReceiptXml =
+      await requestRawFileJson<ServiceContractReceiptAttachment>(
+        `/service-contracts/${created.body.data?.id}/receipts/${receipt.body.data?.id}/attachments?filename=invalido.xml`,
+        Buffer.from("nao e xml"),
+        "application/xml",
+      );
+    const attachmentContent = Buffer.from("%PDF-1.7\ncontrato de teste");
+    const attachment = await requestBinaryJson<ServiceContract>(
+      `/service-contracts/${created.body.data?.id}/attachment?filename=${encodeURIComponent("Contrato manutenção.pdf")}`,
+      attachmentContent,
+    );
+    const downloadedAttachment = await requestRaw(
+      `/service-contracts/${created.body.data?.id}/attachment`,
+    );
+    const invalidAttachment = await requestBinaryJson<ServiceContract>(
+      `/service-contracts/${created.body.data?.id}/attachment?filename=invalido.pdf`,
+      Buffer.from("nao e um pdf"),
+    );
+    const updatedExpense = await request<ServiceContractExpense>(
+      `/service-contracts/${created.body.data?.id}/expenses/${expense.body.data?.id}`,
+      {
+        method: "PUT",
+        body: {
+          category: "MATERIALS",
+          description: "Pecas aplicadas na manutencao",
+          amount: 1400.75,
+          expenseDate: "2026-12-10",
+          notes: "Valor conferido.",
+        },
+      },
+    );
+    const updatedReceipt = await request<ServiceContractReceipt>(
+      `/service-contracts/${created.body.data?.id}/receipts/${receipt.body.data?.id}`,
+      {
+        method: "PUT",
+        body: {
+          description: "Primeira parcela do contrato",
+          amount: 13000,
+          receivedDate: "2026-12-12",
+          notes: "Valor conferido no extrato.",
+        },
+      },
+    );
+    const expenses = await request<ServiceContractExpensePage>(
+      `/service-contracts/${created.body.data?.id}/expenses?page=1&limit=10`,
+    );
+    const receipts = await request<ServiceContractReceiptPage>(
+      `/service-contracts/${created.body.data?.id}/receipts?page=1&limit=10`,
+    );
+    const listed = await request<ServiceContractPage>(
+      "/service-contracts?search=Mineradora&status=ACTIVE&page=1&limit=15",
+    );
+    const shown = await request<ServiceContract>(
+      `/service-contracts/${created.body.data?.id}`,
+    );
+    const analytics = await request<ServiceContractAnalytics>(
+      `/service-contracts/${created.body.data?.id}/analytics`,
+    );
+    const contractReport = await requestRaw(
+      `/service-contracts/${created.body.data?.id}/report.pdf`,
+    );
+    const aiAnalysisFile = await requestRaw(
+      `/service-contracts/${created.body.data?.id}/analysis.json`,
+    );
+    const aiAnalysis = JSON.parse(aiAnalysisFile.body.toString("utf8")) as {
+      documentType: string;
+      currency: string;
+      contract: { name: string; clientName: string };
+      financialSummary: {
+        contractedValue: number;
+        receivedRevenue: number;
+        receivableAmount: number;
+        paidExpenses: number;
+        actualCashResult: number;
+      };
+      monthlyEvolution: Array<{
+        receivedRevenue: number;
+        paidExpenses: number;
+        cashResult: number;
+      }>;
+      expenses: {
+        total: number;
+        included: number;
+        truncated: boolean;
+        items: Array<{ amount: number; categoryLabel: string }>;
+      };
+      receipts: {
+        total: number;
+        included: number;
+        truncated: boolean;
+        items: Array<{ amount: number; description: string }>;
+      };
+      fiscalDocuments: { included: boolean; total: number };
+    };
+    const updated = await request<ServiceContract>(
+      `/service-contracts/${created.body.data?.id}`,
+      {
+        method: "PUT",
+        body: {
+          clientId: client.body.data?.id,
+          fiscalServiceId: null,
+          name: "Manutencao da frota amarela atualizada",
+          contractNumber: "CTR-2026-001",
+          totalValue: 160000,
+          startDate: "2026-12-01",
+          endDate: "2027-12-31",
+          status: "COMPLETED",
+          notes: null,
+        },
+      },
+    );
+    const invalidPeriod = await request("/service-contracts", {
+      method: "POST",
+      body: {
+        clientId: client.body.data?.id,
+        fiscalServiceId: null,
+        name: "Contrato com periodo invalido",
+        contractNumber: null,
+        totalValue: 1000,
+        startDate: "2027-01-02",
+        endDate: "2027-01-01",
+        status: "DRAFT",
+        notes: null,
+      },
+    });
+    const invalidExpense = await request(
+      `/service-contracts/${created.body.data?.id}/expenses`,
+      {
+        method: "POST",
+        body: {
+          category: "FUEL",
+          description: "Combustivel",
+          amount: 0,
+          expenseDate: "2026-12-11",
+          notes: null,
+        },
+      },
+    );
+    const invalidReceipt = await request(
+      `/service-contracts/${created.body.data?.id}/receipts`,
+      {
+        method: "POST",
+        body: {
+          description: "Recebimento invalido",
+          amount: 0,
+          receivedDate: "2026-12-12",
+          notes: null,
+        },
+      },
+    );
+    const monthlyContract = await request<ServiceContract>(
+      "/service-contracts",
+      {
+        method: "POST",
+        body: {
+          clientId: client.body.data?.id,
+          fiscalServiceId: service.body.data?.id,
+          name: "Manutencao com valor mensal",
+          contractNumber: "CTR-2027-MENSAL",
+          valueCalculationMode: "MONTHLY",
+          monthlyValue: 8333,
+          startDate: "2027-01-01",
+          endDate: "2027-12-31",
+          status: "ACTIVE",
+          notes: null,
+        },
+      },
+    );
+    const extendedMonthlyContract = await request<ServiceContract>(
+      `/service-contracts/${monthlyContract.body.data?.id}`,
+      {
+        method: "PUT",
+        body: {
+          clientId: client.body.data?.id,
+          fiscalServiceId: service.body.data?.id,
+          name: "Manutencao com valor mensal",
+          contractNumber: "CTR-2027-MENSAL",
+          valueCalculationMode: "MONTHLY",
+          monthlyValue: 8333,
+          startDate: "2027-01-01",
+          endDate: "2028-06-30",
+          status: "ACTIVE",
+          notes: null,
+        },
+      },
+    );
+
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.data?.branchId, defaultBranchId);
+    assert.equal(created.body.data?.clientName, "Mineradora Contratante");
+    assert.equal(
+      created.body.data?.fiscalServiceName,
+      "Manutencao de maquinas",
+    );
+    assert.equal(created.body.data?.totalValue, "150000.50");
+    assert.equal(created.body.data?.valueCalculationMode, "TOTAL");
+    assert.equal(created.body.data?.monthlyValue, null);
+    assert.equal(created.body.data?.durationMonths, 12);
+    assert.equal(created.body.data?.averageMonthlyValue, "12500.04");
+    assert.equal(created.body.data?.createdByUserName, "Administrador de teste");
+    assert.equal(attachment.status, 200, JSON.stringify(attachment.body));
+    assert.equal(
+      attachment.body.data?.attachmentFileName,
+      "Contrato manutenção.pdf",
+    );
+    assert.equal(
+      attachment.body.data?.attachmentSize,
+      attachmentContent.length,
+    );
+    assert.equal(
+      attachment.body.data?.attachmentUploadedByUserName,
+      "Administrador de teste",
+    );
+    assert.equal(downloadedAttachment.status, 200);
+    assert.equal(downloadedAttachment.contentType, "application/pdf");
+    assert.equal(
+      downloadedAttachment.contentDisposition,
+      "attachment; filename*=UTF-8''Contrato%20manuten%C3%A7%C3%A3o.pdf",
+    );
+    assert.deepEqual(downloadedAttachment.body, attachmentContent);
+    assert.equal(invalidAttachment.status, 422);
+    assert.equal(
+      invalidAttachment.body.message,
+      "O arquivo enviado nao possui um PDF valido.",
+    );
+    assert.equal(expense.status, 201);
+    assert.equal(expense.body.data?.amount, "1200.50");
+    assert.equal(
+      expense.body.data?.createdByUserName,
+      "Administrador de teste",
+    );
+    assert.equal(updatedExpense.status, 200);
+    assert.equal(updatedExpense.body.data?.amount, "1400.75");
+    assert.equal(updatedExpense.body.data?.notes, "Valor conferido.");
+    assert.equal(
+      updatedExpense.body.data?.updatedByUserName,
+      "Administrador de teste",
+    );
+    assert.equal(expenses.status, 200);
+    assert.equal(expenses.body.data?.total, 1);
+    assert.equal(expenses.body.data?.items[0]?.id, expense.body.data?.id);
+    assert.equal(receipt.status, 201);
+    assert.equal(receipt.body.data?.amount, "12500.04");
+    assert.equal(
+      receipt.body.data?.createdByUserName,
+      "Administrador de teste",
+    );
+    assert.equal(
+      receiptPdfAttachment.status,
+      201,
+      JSON.stringify(receiptPdfAttachment.body),
+    );
+    assert.equal(receiptPdfAttachment.body.data?.fileName, "NFS-e 123.pdf");
+    assert.equal(
+      receiptPdfAttachment.body.data?.mimeType,
+      "application/pdf",
+    );
+    assert.equal(
+      receiptPdfAttachment.body.data?.fileSize,
+      receiptPdfContent.length,
+    );
+    assert.equal(receiptXmlAttachment.status, 201);
+    assert.equal(receiptXmlAttachment.body.data?.fileName, "NFS-e 123.xml");
+    assert.equal(
+      receiptXmlAttachment.body.data?.mimeType,
+      "application/xml",
+    );
+    assert.equal(receiptAttachments.status, 200);
+    assert.equal(receiptAttachments.body.data?.length, 2);
+    assert.equal(downloadedReceiptPdf.status, 200);
+    assert.equal(downloadedReceiptPdf.contentType, "application/pdf");
+    assert.equal(
+      downloadedReceiptPdf.contentDisposition,
+      "inline; filename*=UTF-8''NFS-e%20123.pdf",
+    );
+    assert.deepEqual(downloadedReceiptPdf.body, receiptPdfContent);
+    assert.equal(invalidReceiptXml.status, 422);
+    assert.equal(
+      invalidReceiptXml.body.message,
+      "O arquivo enviado nao possui um XML valido.",
+    );
+    assert.equal(updatedReceipt.status, 200);
+    assert.equal(updatedReceipt.body.data?.amount, "13000.00");
+    assert.equal(updatedReceipt.body.data?.notes, "Valor conferido no extrato.");
+    assert.equal(receipts.status, 200);
+    assert.equal(receipts.body.data?.total, 1);
+    assert.equal(receipts.body.data?.items[0]?.id, receipt.body.data?.id);
+    assert.equal(listed.status, 200);
+    assert.equal(listed.body.data?.total, 1);
+    assert.equal(listed.body.data?.items[0]?.id, created.body.data?.id);
+    assert.equal(listed.body.data?.items[0]?.durationMonths, 12);
+    assert.equal(listed.body.data?.items[0]?.averageMonthlyValue, "12500.04");
+    assert.equal(shown.status, 200);
+    assert.equal(shown.body.data?.contractNumber, "CTR-2026-001");
+    assert.equal(shown.body.data?.recordedExpenseTotal, "1400.75");
+    assert.equal(shown.body.data?.remainingValue, "148599.75");
+    assert.equal(shown.body.data?.expenseCount, 1);
+    assert.equal(analytics.status, 200);
+    assert.equal(analytics.body.data?.monthlyRevenue, "12500.04");
+    assert.equal(analytics.body.data?.totalReceived, "13000.00");
+    assert.equal(analytics.body.data?.receivableAmount, "137000.50");
+    assert.equal(analytics.body.data?.totalExpenses, "1400.75");
+    assert.equal(analytics.body.data?.remainingValue, "148599.75");
+    assert.equal(analytics.body.data?.actualCashResult, "11599.25");
+    assert.equal(analytics.body.data?.receiptProgressPercentage, "8.67");
+    assert.equal(analytics.body.data?.costPercentage, "0.93");
+    assert.equal(analytics.body.data?.averageMonthlyReceived, "13000.00");
+    assert.equal(analytics.body.data?.averageMonthlyExpense, "1400.75");
+    assert.equal(analytics.body.data?.averageMonthlyResult, "11099.29");
+    assert.equal(analytics.body.data?.averageMonthlyCashResult, "11599.25");
+    assert.equal(analytics.body.data?.monthly[0]?.period, "2026-12");
+    assert.equal(analytics.body.data?.monthly[0]?.expenses, "1400.75");
+    assert.equal(analytics.body.data?.monthly[0]?.result, "11099.29");
+    assert.equal(analytics.body.data?.monthly[0]?.receivedRevenue, "13000.00");
+    assert.equal(analytics.body.data?.monthly[0]?.cashResult, "11599.25");
+    assert.equal(analytics.body.data?.categories[0]?.category, "MATERIALS");
+    assert.equal(analytics.body.data?.categories[0]?.percentage, "100.00");
+    assert.equal(contractReport.status, 200);
+    assert.equal(contractReport.contentType, "application/pdf");
+    assert.equal(
+      contractReport.contentDisposition,
+      `attachment; filename="relatorio-contrato-${created.body.data?.id}.pdf"`,
+    );
+    assert.equal(aiAnalysisFile.status, 200);
+    assert.equal(aiAnalysisFile.contentType, "application/json; charset=utf-8");
+    assert.equal(
+      aiAnalysisFile.contentDisposition,
+      `attachment; filename="analise-contrato-${created.body.data?.id}.json"`,
+    );
+    assert.equal(aiAnalysis.documentType, "service_contract_financial_analysis");
+    assert.equal(aiAnalysis.currency, "BRL");
+    assert.equal(aiAnalysis.contract.name, "Manutencao da frota amarela");
+    assert.equal(aiAnalysis.contract.clientName, "Mineradora Contratante");
+    assert.equal(aiAnalysis.financialSummary.contractedValue, 150000.5);
+    assert.equal(aiAnalysis.financialSummary.receivedRevenue, 13000);
+    assert.equal(aiAnalysis.financialSummary.receivableAmount, 137000.5);
+    assert.equal(aiAnalysis.financialSummary.paidExpenses, 1400.75);
+    assert.equal(aiAnalysis.financialSummary.actualCashResult, 11599.25);
+    assert.equal(aiAnalysis.monthlyEvolution[0]?.receivedRevenue, 13000);
+    assert.equal(aiAnalysis.monthlyEvolution[0]?.paidExpenses, 1400.75);
+    assert.equal(aiAnalysis.monthlyEvolution[0]?.cashResult, 11599.25);
+    assert.equal(aiAnalysis.expenses.total, 1);
+    assert.equal(aiAnalysis.expenses.included, 1);
+    assert.equal(aiAnalysis.expenses.truncated, false);
+    assert.equal(aiAnalysis.expenses.items[0]?.amount, 1400.75);
+    assert.equal(aiAnalysis.expenses.items[0]?.categoryLabel, "Materiais e peças");
+    assert.equal(aiAnalysis.receipts.total, 1);
+    assert.equal(aiAnalysis.receipts.included, 1);
+    assert.equal(aiAnalysis.receipts.truncated, false);
+    assert.equal(aiAnalysis.receipts.items[0]?.amount, 13000);
+    assert.equal(
+      aiAnalysis.receipts.items[0]?.description,
+      "Primeira parcela do contrato",
+    );
+    assert.equal(aiAnalysis.fiscalDocuments.included, true);
+    assert.equal(aiAnalysis.fiscalDocuments.total, 0);
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.data?.status, "COMPLETED");
+    assert.equal(updated.body.data?.fiscalServiceId, null);
+    assert.equal(updated.body.data?.totalValue, "160000.00");
+    assert.equal(updated.body.data?.durationMonths, 13);
+    assert.equal(updated.body.data?.averageMonthlyValue, "12307.69");
+    assert.equal(invalidPeriod.status, 422);
+    assert.ok(
+      invalidPeriod.body.errors?.some((error) => error.field === "endDate"),
+    );
+    assert.equal(invalidExpense.status, 422);
+    assert.ok(
+      invalidExpense.body.errors?.some((error) => error.field === "amount"),
+    );
+    assert.equal(invalidReceipt.status, 422);
+    assert.ok(
+      invalidReceipt.body.errors?.some((error) => error.field === "amount"),
+    );
+    assert.equal(monthlyContract.status, 201, JSON.stringify(monthlyContract.body));
+    assert.equal(monthlyContract.body.data?.valueCalculationMode, "MONTHLY");
+    assert.equal(monthlyContract.body.data?.monthlyValue, "8333.00");
+    assert.equal(monthlyContract.body.data?.durationMonths, 12);
+    assert.equal(monthlyContract.body.data?.averageMonthlyValue, "8333.00");
+    assert.equal(monthlyContract.body.data?.totalValue, "99996.00");
+    assert.equal(
+      extendedMonthlyContract.status,
+      200,
+      JSON.stringify(extendedMonthlyContract.body),
+    );
+    assert.equal(extendedMonthlyContract.body.data?.durationMonths, 18);
+    assert.equal(extendedMonthlyContract.body.data?.monthlyValue, "8333.00");
+    assert.equal(extendedMonthlyContract.body.data?.totalValue, "149994.00");
+  });
+
+  it("isolates service contracts and related records by branch", async () => {
+    const branch = await request<Branch>("/branches", {
+      method: "POST",
+      body: { name: "Filial Contratos", code: "CONTRATOS" },
+    });
+    assert.ok(branch.body.data?.id);
+
+    const defaultClient = await request<Client>("/clients", {
+      method: "POST",
+      body: { personType: "PJ", name: "Cliente da matriz" },
+    });
+    const branchClient = await request<Client>("/clients", {
+      method: "POST",
+      headers: { "x-active-branch-id": branch.body.data.id },
+      body: { personType: "PJ", name: "Cliente da filial" },
+    });
+    const created = await request<ServiceContract>("/service-contracts", {
+      method: "POST",
+      body: {
+        clientId: defaultClient.body.data?.id,
+        fiscalServiceId: null,
+        name: "Contrato exclusivo da matriz",
+        contractNumber: null,
+        totalValue: 5000,
+        startDate: "2026-12-01",
+        endDate: "2027-01-31",
+        status: "DRAFT",
+        notes: null,
+      },
+    });
+    const blockedRelation = await request("/service-contracts", {
+      method: "POST",
+      headers: { "x-active-branch-id": branch.body.data.id },
+      body: {
+        clientId: defaultClient.body.data?.id,
+        fiscalServiceId: null,
+        name: "Contrato com cliente de outra filial",
+        contractNumber: null,
+        totalValue: 5000,
+        startDate: "2026-12-01",
+        endDate: "2027-01-31",
+        status: "DRAFT",
+        notes: null,
+      },
+    });
+    const branchCreated = await request<ServiceContract>("/service-contracts", {
+      method: "POST",
+      headers: { "x-active-branch-id": branch.body.data.id },
+      body: {
+        clientId: branchClient.body.data?.id,
+        fiscalServiceId: null,
+        name: "Contrato exclusivo da filial",
+        contractNumber: null,
+        totalValue: 7500,
+        startDate: "2026-12-01",
+        endDate: "2027-02-28",
+        status: "ACTIVE",
+        notes: null,
+      },
+    });
+    const defaultList = await request<ServiceContractPage>(
+      "/service-contracts",
+    );
+    const branchList = await request<ServiceContractPage>(
+      "/service-contracts",
+      { headers: { "x-active-branch-id": branch.body.data.id } },
+    );
+    const blockedShow = await request(
+      `/service-contracts/${created.body.data?.id}`,
+      { headers: { "x-active-branch-id": branch.body.data.id } },
+    );
+    const blockedExpense = await request(
+      `/service-contracts/${created.body.data?.id}/expenses`,
+      {
+        method: "POST",
+        headers: { "x-active-branch-id": branch.body.data.id },
+        body: {
+          category: "OTHER",
+          description: "Gasto em contrato de outra filial",
+          amount: 100,
+          expenseDate: "2026-12-15",
+          notes: null,
+        },
+      },
+    );
+    const blockedReceipt = await request(
+      `/service-contracts/${created.body.data?.id}/receipts`,
+      {
+        method: "POST",
+        headers: { "x-active-branch-id": branch.body.data.id },
+        body: {
+          description: "Recebimento em contrato de outra filial",
+          amount: 100,
+          receivedDate: "2026-12-15",
+          notes: null,
+        },
+      },
+    );
+    const defaultReceipt = await request<ServiceContractReceipt>(
+      `/service-contracts/${created.body.data?.id}/receipts`,
+      {
+        method: "POST",
+        body: {
+          description: "Recebimento da matriz",
+          amount: 500,
+          receivedDate: "2026-12-15",
+          notes: null,
+        },
+      },
+    );
+    const defaultReceiptAttachment =
+      await requestRawFileJson<ServiceContractReceiptAttachment>(
+        `/service-contracts/${created.body.data?.id}/receipts/${defaultReceipt.body.data?.id}/attachments?filename=nota.pdf`,
+        Buffer.from("%PDF-1.7\nnota da matriz"),
+        "application/pdf",
+      );
+    const blockedReceiptAttachments = await request(
+      `/service-contracts/${created.body.data?.id}/receipts/${defaultReceipt.body.data?.id}/attachments`,
+      { headers: { "x-active-branch-id": branch.body.data.id } },
+    );
+    const blockedReceiptAttachmentDownload = await requestRaw(
+      `/service-contracts/${created.body.data?.id}/receipts/${defaultReceipt.body.data?.id}/attachments/${defaultReceiptAttachment.body.data?.id}`,
+      { headers: { "x-active-branch-id": branch.body.data.id } },
+    );
+    const attachment = await requestBinaryJson<ServiceContract>(
+      `/service-contracts/${created.body.data?.id}/attachment?filename=matriz.pdf`,
+      Buffer.from("%PDF-1.7\nmatriz"),
+    );
+    const blockedAttachment = await requestRaw(
+      `/service-contracts/${created.body.data?.id}/attachment`,
+      { headers: { "x-active-branch-id": branch.body.data.id } },
+    );
+    const blockedAiAnalysis = await requestRaw(
+      `/service-contracts/${created.body.data?.id}/analysis.json`,
+      { headers: { "x-active-branch-id": branch.body.data.id } },
+    );
+
+    assert.equal(created.status, 201);
+    assert.equal(blockedRelation.status, 422);
+    assert.equal(
+      blockedRelation.body.message,
+      "Cliente informado nao esta disponivel nesta filial.",
+    );
+    assert.equal(branchCreated.status, 201);
+    assert.deepEqual(
+      defaultList.body.data?.items.map((contract) => contract.name),
+      ["Contrato exclusivo da matriz"],
+    );
+    assert.deepEqual(
+      branchList.body.data?.items.map((contract) => contract.name),
+      ["Contrato exclusivo da filial"],
+    );
+    assert.equal(blockedShow.status, 404);
+    assert.equal(blockedExpense.status, 404);
+    assert.equal(blockedReceipt.status, 404);
+    assert.equal(defaultReceipt.status, 201);
+    assert.equal(defaultReceiptAttachment.status, 201);
+    assert.equal(blockedReceiptAttachments.status, 404);
+    assert.equal(blockedReceiptAttachmentDownload.status, 404);
+    assert.equal(attachment.status, 200);
+    assert.equal(blockedAttachment.status, 404);
+    assert.equal(blockedAiAnalysis.status, 404);
+  });
+
+  it("requires service contract permission from employees", async () => {
+    const client = await request<Client>("/clients", {
+      method: "POST",
+      body: { personType: "PJ", name: "Cliente para exportacao" },
+    });
+    const contract = await request<ServiceContract>("/service-contracts", {
+      method: "POST",
+      body: {
+        clientId: client.body.data?.id,
+        fiscalServiceId: null,
+        name: "Contrato para exportacao",
+        contractNumber: null,
+        totalValue: 10000,
+        startDate: "2026-12-01",
+        endDate: "2027-01-31",
+        status: "ACTIVE",
+        notes: null,
+      },
+    });
+    const employeeWithoutPermission = await request<User>("/users", {
+      method: "POST",
+      body: {
+        name: "Funcionario sem contratos",
+        email: "sem-contratos@example.com",
+        branchId: defaultBranchId,
+        permissions: [],
+        password: "senha-contratos-123",
+      },
+    });
+    const employeeWithPermission = await request<User>("/users", {
+      method: "POST",
+      body: {
+        name: "Funcionario de contratos",
+        email: "contratos@example.com",
+        branchId: defaultBranchId,
+        permissions: ["MANAGE_SERVICE_CONTRACTS"],
+        password: "senha-contratos-456",
+      },
+    });
+    const blockedLogin = await request<User>("/auth/login", {
+      method: "POST",
+      authenticated: false,
+      body: {
+        email: employeeWithoutPermission.body.data?.email,
+        password: "senha-contratos-123",
+      },
+    });
+    const allowedLogin = await request<User>("/auth/login", {
+      method: "POST",
+      authenticated: false,
+      body: {
+        email: employeeWithPermission.body.data?.email,
+        password: "senha-contratos-456",
+      },
+    });
+    const blocked = await request("/service-contracts", {
+      cookie: blockedLogin.cookie,
+    });
+    const allowed = await request<ServiceContractPage>("/service-contracts", {
+      cookie: allowedLogin.cookie,
+    });
+    const allowedServices = await request<FiscalService[]>("/fiscal-services", {
+      cookie: allowedLogin.cookie,
+    });
+    const blockedExport = await requestRaw(
+      `/service-contracts/${contract.body.data?.id}/analysis.json`,
+      { cookie: blockedLogin.cookie },
+    );
+    const allowedExport = await requestRaw(
+      `/service-contracts/${contract.body.data?.id}/analysis.json`,
+      { cookie: allowedLogin.cookie },
+    );
+    const allowedExportData = JSON.parse(
+      allowedExport.body.toString("utf8"),
+    ) as { fiscalDocuments: { included: boolean; reason?: string } };
+
+    assert.equal(employeeWithoutPermission.status, 201);
+    assert.equal(employeeWithPermission.status, 201);
+    assert.equal(blocked.status, 403);
+    assert.equal(allowed.status, 200);
+    assert.equal(allowedServices.status, 200);
+    assert.equal(blockedExport.status, 403);
+    assert.equal(allowedExport.status, 200);
+    assert.equal(allowedExportData.fiscalDocuments.included, false);
+    assert.match(
+      allowedExportData.fiscalDocuments.reason ?? "",
+      /nao possui permissao/,
+    );
+  });
+
   it("returns validation details for invalid client person type", async () => {
     const response = await request("/clients", {
       method: "POST",
@@ -11814,6 +12678,14 @@ describe("catalog routes", () => {
   });
 
   it("emits, lists and cancels an audited NFS-e in homologation", async () => {
+    const client = await request<Client>("/clients", {
+      method: "POST",
+      body: {
+        personType: "PJ",
+        name: "Tomador com contrato",
+        document: "12345678000190",
+      },
+    });
     const service = await request<FiscalService>("/fiscal-services", {
       method: "POST",
       body: {
@@ -11827,6 +12699,23 @@ describe("catalog routes", () => {
     });
 
     assert.equal(service.status, 201);
+
+    const contract = await request<ServiceContract>("/service-contracts", {
+      method: "POST",
+      body: {
+        clientId: client.body.data?.id,
+        fiscalServiceId: service.body.data?.id,
+        name: "Contrato da NFS-e",
+        contractNumber: "NFSE-2026-001",
+        totalValue: 15000,
+        startDate: "2026-11-01",
+        endDate: "2027-10-31",
+        status: "ACTIVE",
+        notes: null,
+      },
+    });
+
+    assert.equal(contract.status, 201, JSON.stringify(contract.body));
 
     const settings = await request("/fiscal-settings", {
       method: "PUT",
@@ -11857,6 +12746,7 @@ describe("catalog routes", () => {
       {
         method: "POST",
         body: {
+          serviceContractId: contract.body.data?.id,
           serviceId: service.body.data?.id,
           competenceDate: "2026-11-18",
           serviceDescription: "Manutencao preventiva de caminhao",
@@ -11866,7 +12756,7 @@ describe("catalog routes", () => {
           consumerFinal: false,
           additionalInformation: null,
           taker: {
-            clientId: null,
+            clientId: client.body.data?.id,
             personType: "PJ",
             name: "Tomador de homologacao",
             document: "12345678000190",
@@ -11887,6 +12777,14 @@ describe("catalog routes", () => {
 
     assert.equal(issued.status, 201);
     assert.equal(issued.body.data?.status, "AUTHORIZED");
+    assert.equal(
+      issued.body.data?.serviceContractId,
+      contract.body.data?.id,
+    );
+    assert.equal(
+      issued.body.data?.serviceContractName,
+      "Contrato da NFS-e",
+    );
 
     const listed = await request<PaginatedServiceFiscalDocuments>(
       "/service-fiscal-documents?limit=10&offset=0",
@@ -11894,6 +12792,53 @@ describe("catalog routes", () => {
     assert.equal(listed.status, 200);
     assert.equal(listed.body.data?.total, 1);
     assert.equal(listed.body.data?.items[0]?.id, issued.body.data?.id);
+
+    const contractDocuments = await request<PaginatedServiceFiscalDocuments>(
+      `/service-fiscal-documents?limit=10&offset=0&serviceContractId=${contract.body.data?.id}`,
+    );
+    assert.equal(contractDocuments.status, 200);
+    assert.equal(contractDocuments.body.data?.total, 1);
+    assert.equal(
+      contractDocuments.body.data?.items[0]?.serviceContractId,
+      contract.body.data?.id,
+    );
+
+    const blockedForeignContract = await request(
+      `/service-fiscal-documents/${issued.body.data?.id}/service-contract`,
+      {
+        method: "PATCH",
+        body: { serviceContractId: randomUUID() },
+      },
+    );
+    assert.equal(blockedForeignContract.status, 422);
+    assert.equal(
+      blockedForeignContract.body.message,
+      "Contrato de servico nao encontrado nesta filial.",
+    );
+
+    const unlinked = await request<ServiceFiscalDocument>(
+      `/service-fiscal-documents/${issued.body.data?.id}/service-contract`,
+      { method: "PATCH", body: { serviceContractId: null } },
+    );
+    assert.equal(unlinked.status, 200);
+    assert.equal(unlinked.body.data?.serviceContractId, null);
+    assert.equal(
+      unlinked.body.data?.serviceContractUpdatedByUserName,
+      "Administrador de teste",
+    );
+
+    const relinked = await request<ServiceFiscalDocument>(
+      `/service-fiscal-documents/${issued.body.data?.id}/service-contract`,
+      {
+        method: "PATCH",
+        body: { serviceContractId: contract.body.data?.id },
+      },
+    );
+    assert.equal(relinked.status, 200);
+    assert.equal(
+      relinked.body.data?.serviceContractId,
+      contract.body.data?.id,
+    );
 
     const cancelled = await request<ServiceFiscalDocument>(
       `/service-fiscal-documents/${issued.body.data?.id}/cancel`,
@@ -12554,6 +13499,7 @@ async function requestRaw(
   options: {
     method?: string;
     authenticated?: boolean;
+    cookie?: string;
     headers?: Record<string, string>;
   } = {},
 ) {
@@ -12562,7 +13508,11 @@ async function requestRaw(
     ...options.headers,
   };
 
-  if (options.authenticated !== false && authCookie) {
+  if (options.cookie) {
+    headers.cookie = options.cookie;
+  }
+
+  if (!options.cookie && options.authenticated !== false && authCookie) {
     headers.cookie = authCookie;
   }
 
@@ -12577,5 +13527,47 @@ async function requestRaw(
     body,
     contentType: response.headers.get("content-type"),
     contentDisposition: response.headers.get("content-disposition"),
+  };
+}
+
+async function requestBinaryJson<T>(path: string, body: Uint8Array) {
+  const requestBody = new ArrayBuffer(body.byteLength);
+  new Uint8Array(requestBody).set(body);
+  const response = await fetch(`${baseUrl}${path}`, {
+    method: "PUT",
+    headers: {
+      "content-type": "application/pdf",
+      "x-active-branch-id": defaultBranchId,
+      cookie: authCookie,
+    },
+    body: requestBody,
+  });
+
+  return {
+    status: response.status,
+    body: (await response.json()) as ApiResponse<T>,
+  };
+}
+
+async function requestRawFileJson<T>(
+  path: string,
+  body: Uint8Array,
+  contentType: string,
+) {
+  const requestBody = new ArrayBuffer(body.byteLength);
+  new Uint8Array(requestBody).set(body);
+  const response = await fetch(`${baseUrl}${path}`, {
+    method: "POST",
+    headers: {
+      "content-type": contentType,
+      "x-active-branch-id": defaultBranchId,
+      cookie: authCookie,
+    },
+    body: requestBody,
+  });
+
+  return {
+    status: response.status,
+    body: (await response.json()) as ApiResponse<T>,
   };
 }

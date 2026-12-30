@@ -5,10 +5,12 @@ import {
   destroyServiceFiscalDocumentDraft,
   indexServiceFiscalDocumentDrafts,
   issueServiceFiscalDocument,
+  indexServiceFiscalDocumentContractOptions,
   indexServiceFiscalDocuments,
   previewServiceFiscalDocument,
   replaceServiceFiscalDocumentDraft,
   replaceServiceFiscalDocumentDraftSharing,
+  replaceServiceFiscalDocumentContract,
   storeServiceFiscalDocumentDraft,
   syncServiceFiscalDocument,
 } from "../../controllers/service-fiscal-documents/service-fiscal-documents.controller.js";
@@ -21,6 +23,13 @@ export const serviceFiscalDocumentsRoutes = Router();
 const paramsSchema = z.object({ id: z.uuid() });
 const draftSharingSchema = z
   .object({ sharedWithUserId: z.uuid().nullable() })
+  .strict();
+const serviceContractSchema = z
+  .object({
+    serviceContractId: z
+      .union([z.uuid(), z.literal(""), z.null()])
+      .transform((value) => value || null),
+  })
   .strict();
 const optionalText = (max: number) =>
   z
@@ -46,6 +55,10 @@ const takerSchema = z
   .strict();
 const draftSchema = z
   .object({
+    serviceContractId: z
+      .union([z.uuid(), z.literal(""), z.null()])
+      .optional()
+      .transform((value) => value || null),
     serviceId: z.uuid(),
     competenceDate: z.iso.date(),
     serviceDescription: z.string().trim().min(1).max(2000),
@@ -63,10 +76,23 @@ const listQuerySchema = z.object({
   status: z
     .enum(["PROCESSING", "AUTHORIZED", "REJECTED", "CANCELLED"])
     .optional(),
+  serviceContractId: z.uuid().optional(),
 });
 const cancellationSchema = z
   .object({ justification: z.string().trim().min(15).max(255) })
   .strict();
+
+serviceFiscalDocumentsRoutes.get(
+  "/service-fiscal-documents/service-contract-options",
+  requirePermission("MANAGE_FISCAL_DOCUMENTS"),
+  async (_request, response) => {
+    response.status(200).json(
+      await indexServiceFiscalDocumentContractOptions(
+        requireActiveBranchId(response.locals),
+      ),
+    );
+  },
+);
 
 serviceFiscalDocumentsRoutes.get(
   "/service-fiscal-documents",
@@ -79,6 +105,24 @@ serviceFiscalDocumentsRoutes.get(
         branchId: requireActiveBranchId(response.locals),
         ...query,
       }),
+    );
+  },
+);
+
+serviceFiscalDocumentsRoutes.patch(
+  "/service-fiscal-documents/:id/service-contract",
+  requirePermission("MANAGE_FISCAL_DOCUMENTS"),
+  async (request, response) => {
+    const { id } = paramsSchema.parse(request.params);
+    const { serviceContractId } = validateBody(request, serviceContractSchema);
+
+    response.status(200).json(
+      await replaceServiceFiscalDocumentContract(
+        id,
+        serviceContractId,
+        response.locals.authenticatedUser.id as string,
+        requireActiveBranchId(response.locals),
+      ),
     );
   },
 );

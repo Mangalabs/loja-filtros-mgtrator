@@ -19,6 +19,7 @@ export type View =
   | 'fiscal-issued-documents'
   | 'manual-fiscal-document'
   | 'service-fiscal-document'
+  | 'service-contracts'
   | 'cash-register'
   | 'reports'
   | 'new-quote'
@@ -47,6 +48,7 @@ export type NavSectionKey =
   | 'reports'
   | 'quotes'
   | 'sales'
+  | 'services'
   | 'administration'
   | 'customer-service'
 
@@ -69,6 +71,7 @@ export const navSectionViews: Record<NavSectionKey, View[]> = {
     'manual-fiscal-document',
     'service-fiscal-document',
   ],
+  services: ['service-contracts'],
   cash: ['cash-register'],
   reports: ['reports'],
   quotes: ['new-quote', 'quotes', 'edit-quote'],
@@ -94,6 +97,7 @@ const initialOpenNavSections: Record<NavSectionKey, boolean> = {
   reports: false,
   quotes: false,
   sales: false,
+  services: false,
   administration: false,
   'customer-service': false,
 }
@@ -118,6 +122,7 @@ const viewValues: View[] = [
   'fiscal-issued-documents',
   'manual-fiscal-document',
   'service-fiscal-document',
+  'service-contracts',
   'cash-register',
   'reports',
   'new-quote',
@@ -150,6 +155,7 @@ export const viewPermissionRequirements: Partial<
   'fiscal-issued-documents': 'MANAGE_FISCAL_DOCUMENTS',
   'manual-fiscal-document': 'MANAGE_FISCAL_DOCUMENTS',
   'service-fiscal-document': 'MANAGE_FISCAL_DOCUMENTS',
+  'service-contracts': 'MANAGE_SERVICE_CONTRACTS',
   'cash-register': 'MANAGE_CASH_REGISTER',
   reports: 'VIEW_REPORTS',
   'customer-service': 'VIEW_WHATSAPP_CHATS',
@@ -292,6 +298,11 @@ export const viewTitles: Record<View, { title: string; description: string }> =
       title: 'Notas de serviço',
       description:
         'Prepare, acompanhe e consulte NFS-e emitidas pelo Ambiente Nacional.',
+    },
+    'service-contracts': {
+      title: 'Contratos de serviço',
+      description:
+        'Acompanhe contratos, prazos, valores e a futura gestão de gastos dos serviços.',
     },
     'cash-register': {
       title: 'Caixa',

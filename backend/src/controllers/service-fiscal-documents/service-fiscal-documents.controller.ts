@@ -8,6 +8,10 @@ import {
 import { draftShareCandidateExists } from "../../models/users/users.model.js";
 import { getFiscalServiceById } from "../../models/fiscal-services/fiscal-services.model.js";
 import { findBranchById } from "../../models/branches/branches.model.js";
+import {
+  listServiceContractOptions,
+  serviceContractExists,
+} from "../../models/service-contracts/service-contracts.model.js";
 import { currentFiscalSettings } from "../fiscal-settings/fiscal-settings.controller.js";
 import { generateServiceFiscalDocumentPreviewPdf } from "../../integrations/pdf/service-fiscal-document-preview-pdf.js";
 import type { ServiceFiscalDocumentInput } from "../../shared/fiscal/service-fiscal-document.js";
@@ -21,6 +25,7 @@ import {
   markServiceFiscalDocumentCancelled,
   nextServiceFiscalDpsNumber,
   updateServiceFiscalDocumentStatus,
+  updateServiceFiscalDocumentContract,
 } from "../../models/service-fiscal-documents/service-fiscal-documents.model.js";
 
 const SERVICE_DPS_SERIES = 49999;
@@ -30,6 +35,7 @@ export async function indexServiceFiscalDocuments(filters: {
   limit: number;
   offset: number;
   status?: "PROCESSING" | "AUTHORIZED" | "REJECTED" | "CANCELLED";
+  serviceContractId?: string;
 }) {
   const result = await listServiceFiscalDocuments(filters);
 
@@ -59,12 +65,25 @@ export async function indexServiceFiscalDocumentDrafts(
   };
 }
 
+export async function indexServiceFiscalDocumentContractOptions(
+  branchId: string,
+) {
+  return {
+    code: 200,
+    status: "success",
+    data: await listServiceContractOptions(branchId),
+  };
+}
+
 export async function storeServiceFiscalDocumentDraft(
   payload: ServiceFiscalDocumentInput,
   userId: string,
   branchId: string,
 ) {
-  await requireActiveFiscalService(payload, branchId);
+  await Promise.all([
+    requireActiveFiscalService(payload, branchId),
+    requireServiceContract(payload.serviceContractId, branchId),
+  ]);
   const draft = await insertServiceFiscalDocumentDraft({
     branchId,
     createdByUserId: userId,
@@ -81,7 +100,10 @@ export async function replaceServiceFiscalDocumentDraft(
   userId: string,
   branchId: string,
 ) {
-  await requireActiveFiscalService(payload, branchId);
+  await Promise.all([
+    requireActiveFiscalService(payload, branchId),
+    requireServiceContract(payload.serviceContractId, branchId),
+  ]);
   const draft = await updateServiceFiscalDocumentDraft(id, {
     branchId,
     createdByUserId: userId,
@@ -156,7 +178,10 @@ export async function previewServiceFiscalDocument(
   payload: ServiceFiscalDocumentInput,
   branchId: string,
 ) {
-  const fiscalService = await requireActiveFiscalService(payload, branchId);
+  const [fiscalService] = await Promise.all([
+    requireActiveFiscalService(payload, branchId),
+    requireServiceContract(payload.serviceContractId, branchId),
+  ]);
   const [fiscalSettings, branch] = await Promise.all([
     currentFiscalSettings(branchId),
     findBranchById(branchId),
@@ -179,8 +204,11 @@ export async function issueServiceFiscalDocument(
   userId: string,
   branchId: string,
 ) {
-  const fiscalService = await requireActiveFiscalService(payload, branchId);
-  const settings = await currentFiscalSettings(branchId);
+  const [fiscalService, settings] = await Promise.all([
+    requireActiveFiscalService(payload, branchId),
+    currentFiscalSettings(branchId),
+    requireServiceContract(payload.serviceContractId, branchId),
+  ]);
 
   ensureServiceFiscalIssueIsReady(settings, fiscalService, payload);
 
@@ -218,6 +246,7 @@ export async function issueServiceFiscalDocument(
   };
   const pendingDocument = await insertServiceFiscalDocument({
     branchId,
+    serviceContractId: payload.serviceContractId ?? null,
     fiscalServiceId: fiscalService.id,
     provider: settings.provider,
     environment: settings.environment,
@@ -261,6 +290,28 @@ export async function issueServiceFiscalDocument(
     status: "success",
     data: document,
   };
+}
+
+export async function replaceServiceFiscalDocumentContract(
+  id: string,
+  serviceContractId: string | null,
+  userId: string,
+  branchId: string,
+) {
+  await requireServiceContract(serviceContractId, branchId);
+
+  const document = await updateServiceFiscalDocumentContract(
+    id,
+    branchId,
+    serviceContractId,
+    userId,
+  );
+
+  if (!document) {
+    throw new AppError("Documento fiscal de servico nao encontrado.", 404);
+  }
+
+  return { code: 200, status: "success", data: document };
 }
 
 export async function cancelServiceFiscalDocument(
@@ -365,6 +416,19 @@ async function requireActiveFiscalService(
   }
 
   return service;
+}
+
+async function requireServiceContract(
+  serviceContractId: string | null | undefined,
+  branchId: string,
+) {
+  if (!serviceContractId) {
+    return;
+  }
+
+  if (!(await serviceContractExists(serviceContractId, branchId))) {
+    throw new AppError("Contrato de servico nao encontrado nesta filial.", 422);
+  }
 }
 
 function serviceFiscalDocumentDraftTitle(payload: ServiceFiscalDocumentInput) {

@@ -1,0 +1,374 @@
+import { db } from "../../database/knex.js";
+
+export type ServiceContractStatus =
+  | "DRAFT"
+  | "ACTIVE"
+  | "COMPLETED"
+  | "CANCELLED";
+
+export type ServiceContractValueCalculationMode = "TOTAL" | "MONTHLY";
+
+export type ServiceContract = {
+  id: string;
+  branchId: string;
+  clientId: string;
+  clientName: string;
+  clientDocument: string | null;
+  fiscalServiceId: string | null;
+  fiscalServiceName: string | null;
+  createdByUserId: string;
+  createdByUserName: string;
+  name: string;
+  contractNumber: string | null;
+  totalValue: string;
+  valueCalculationMode: ServiceContractValueCalculationMode;
+  monthlyValue: string | null;
+  startDate: string;
+  endDate: string;
+  status: ServiceContractStatus;
+  notes: string | null;
+  attachmentFileName: string | null;
+  attachmentSize: number | null;
+  attachmentUploadedAt: Date | null;
+  attachmentUploadedByUserId: string | null;
+  attachmentUploadedByUserName: string | null;
+  recordedExpenseTotal: string;
+  remainingValue: string;
+  expenseCount: number;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type ServiceContractInput = {
+  clientId: string;
+  fiscalServiceId: string | null;
+  name: string;
+  contractNumber: string | null;
+  totalValue: number;
+  valueCalculationMode: ServiceContractValueCalculationMode;
+  monthlyValue: number | null;
+  startDate: string;
+  endDate: string;
+  status: ServiceContractStatus;
+  notes: string | null;
+};
+
+export type ServiceContractPage = {
+  items: ServiceContract[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+};
+
+const serviceContractColumns = [
+  "service_contracts.id",
+  "service_contracts.branch_id as branchId",
+  "service_contracts.client_id as clientId",
+  "clients.name as clientName",
+  "clients.document as clientDocument",
+  "service_contracts.fiscal_service_id as fiscalServiceId",
+  "fiscal_services.name as fiscalServiceName",
+  "service_contracts.created_by_user_id as createdByUserId",
+  "users.name as createdByUserName",
+  "service_contracts.name",
+  "service_contracts.contract_number as contractNumber",
+  "service_contracts.total_value as totalValue",
+  "service_contracts.value_calculation_mode as valueCalculationMode",
+  "service_contracts.monthly_value as monthlyValue",
+  "service_contracts.start_date as startDate",
+  "service_contracts.end_date as endDate",
+  "service_contracts.status",
+  "service_contracts.notes",
+  "service_contract_attachments.file_name as attachmentFileName",
+  "service_contract_attachments.file_size as attachmentSize",
+  "service_contract_attachments.updated_at as attachmentUploadedAt",
+  "service_contract_attachments.uploaded_by_user_id as attachmentUploadedByUserId",
+  "attachment_users.name as attachmentUploadedByUserName",
+  "service_contracts.created_at as createdAt",
+  "service_contracts.updated_at as updatedAt",
+];
+
+export async function listServiceContracts(filters: {
+  branchId: string;
+  page: number;
+  limit: number;
+  search?: string;
+  status?: ServiceContractStatus;
+}): Promise<ServiceContractPage> {
+  const query = serviceContractsQuery(filters.branchId).where(
+    "service_contracts.branch_id",
+    filters.branchId,
+  );
+
+  applyServiceContractFilters(query, filters);
+
+  const countQuery = db("service_contracts")
+    .leftJoin("clients", "clients.id", "service_contracts.client_id")
+    .where("service_contracts.branch_id", filters.branchId);
+
+  applyServiceContractFilters(countQuery, filters);
+
+  const [{ count }] = await countQuery.count<{ count: string }[]>("*");
+  const total = Number(count ?? 0);
+  const items = await query
+    .orderBy("service_contracts.created_at", "desc")
+    .orderBy("service_contracts.id", "desc")
+    .limit(filters.limit)
+    .offset((filters.page - 1) * filters.limit);
+
+  return {
+    items,
+    total,
+    page: filters.page,
+    limit: filters.limit,
+    totalPages: Math.max(1, Math.ceil(total / filters.limit)),
+  };
+}
+
+export async function getServiceContractById(
+  id: string,
+  branchId: string,
+) {
+  return serviceContractsQuery(branchId)
+    .where({
+      "service_contracts.id": id,
+      "service_contracts.branch_id": branchId,
+    })
+    .first();
+}
+
+export async function createServiceContract(
+  branchId: string,
+  createdByUserId: string,
+  input: ServiceContractInput,
+) {
+  const [created] = await db("service_contracts")
+    .insert({
+      branch_id: branchId,
+      client_id: input.clientId,
+      fiscal_service_id: input.fiscalServiceId,
+      created_by_user_id: createdByUserId,
+      name: input.name,
+      contract_number: input.contractNumber,
+      total_value: input.totalValue,
+      value_calculation_mode: input.valueCalculationMode,
+      monthly_value: input.monthlyValue,
+      start_date: input.startDate,
+      end_date: input.endDate,
+      status: input.status,
+      notes: input.notes,
+    })
+    .returning("id");
+
+  return requireServiceContractById(created.id, branchId);
+}
+
+export async function updateServiceContract(
+  id: string,
+  branchId: string,
+  input: ServiceContractInput,
+) {
+  const [updated] = await db("service_contracts")
+    .where({ id, branch_id: branchId })
+    .update({
+      client_id: input.clientId,
+      fiscal_service_id: input.fiscalServiceId,
+      name: input.name,
+      contract_number: input.contractNumber,
+      total_value: input.totalValue,
+      value_calculation_mode: input.valueCalculationMode,
+      monthly_value: input.monthlyValue,
+      start_date: input.startDate,
+      end_date: input.endDate,
+      status: input.status,
+      notes: input.notes,
+      updated_at: db.fn.now(),
+    })
+    .returning("id");
+
+  return updated
+    ? requireServiceContractById(updated.id, branchId)
+    : undefined;
+}
+
+export async function serviceContractClientExists(
+  clientId: string,
+  branchId: string,
+) {
+  const client = await db("clients")
+    .where({ id: clientId, branch_id: branchId, active: true })
+    .first("id");
+
+  return Boolean(client);
+}
+
+export async function serviceContractFiscalServiceExists(
+  fiscalServiceId: string,
+  branchId: string,
+) {
+  const service = await db("fiscal_services")
+    .where({ id: fiscalServiceId, branch_id: branchId, active: true })
+    .first("id");
+
+  return Boolean(service);
+}
+
+export async function serviceContractExists(id: string, branchId: string) {
+  const contract = await db("service_contracts")
+    .where({ id, branch_id: branchId })
+    .first("id");
+
+  return Boolean(contract);
+}
+
+export async function listServiceContractOptions(branchId: string) {
+  return db("service_contracts")
+    .join("clients", "clients.id", "service_contracts.client_id")
+    .where("service_contracts.branch_id", branchId)
+    .orderBy("service_contracts.name", "asc")
+    .select<
+      Array<{
+        id: string;
+        name: string;
+        contractNumber: string | null;
+        clientName: string;
+        status: ServiceContractStatus;
+      }>
+    >([
+      "service_contracts.id",
+      "service_contracts.name",
+      "service_contracts.contract_number as contractNumber",
+      "clients.name as clientName",
+      "service_contracts.status",
+    ]);
+}
+
+export async function upsertServiceContractAttachment(input: {
+  branchId: string;
+  serviceContractId: string;
+  uploadedByUserId: string;
+  fileName: string;
+  mimeType: string;
+  content: Buffer;
+}) {
+  await db("service_contract_attachments")
+    .insert({
+      branch_id: input.branchId,
+      service_contract_id: input.serviceContractId,
+      uploaded_by_user_id: input.uploadedByUserId,
+      file_name: input.fileName,
+      mime_type: input.mimeType,
+      file_size: input.content.length,
+      content: input.content,
+    })
+    .onConflict("service_contract_id")
+    .merge({
+      branch_id: input.branchId,
+      uploaded_by_user_id: input.uploadedByUserId,
+      file_name: input.fileName,
+      mime_type: input.mimeType,
+      file_size: input.content.length,
+      content: input.content,
+      updated_at: db.fn.now(),
+    });
+
+  return requireServiceContractById(input.serviceContractId, input.branchId);
+}
+
+export async function getServiceContractAttachment(
+  serviceContractId: string,
+  branchId: string,
+) {
+  return db("service_contract_attachments")
+    .where({
+      service_contract_id: serviceContractId,
+      branch_id: branchId,
+    })
+    .first<{
+      fileName: string;
+      mimeType: string;
+      content: Buffer;
+    }>([
+      "file_name as fileName",
+      "mime_type as mimeType",
+      "content",
+    ]);
+}
+
+function serviceContractsQuery(branchId: string) {
+  const expenseSummary = db("service_contract_expenses")
+    .select("service_contract_id")
+    .where("branch_id", branchId)
+    .sum({ recorded_expense_total: "amount" })
+    .count({ expense_count: "id" })
+    .groupBy("service_contract_id")
+    .as("service_contract_expense_summary");
+
+  return db("service_contracts")
+    .join("clients", "clients.id", "service_contracts.client_id")
+    .leftJoin(
+      "fiscal_services",
+      "fiscal_services.id",
+      "service_contracts.fiscal_service_id",
+    )
+    .join("users", "users.id", "service_contracts.created_by_user_id")
+    .leftJoin(
+      "service_contract_attachments",
+      "service_contract_attachments.service_contract_id",
+      "service_contracts.id",
+    )
+    .leftJoin(
+      { attachment_users: "users" },
+      "attachment_users.id",
+      "service_contract_attachments.uploaded_by_user_id",
+    )
+    .leftJoin(
+      expenseSummary,
+      "service_contract_expense_summary.service_contract_id",
+      "service_contracts.id",
+    )
+    .select<ServiceContract[]>(serviceContractColumns)
+    .select({
+      recordedExpenseTotal: db.raw(
+        "coalesce(service_contract_expense_summary.recorded_expense_total, 0)",
+      ),
+      remainingValue: db.raw(
+        "service_contracts.total_value - coalesce(service_contract_expense_summary.recorded_expense_total, 0)",
+      ),
+      expenseCount: db.raw(
+        "coalesce(service_contract_expense_summary.expense_count, 0)::integer",
+      ),
+    });
+}
+
+function applyServiceContractFilters(
+  query: ReturnType<typeof db>,
+  filters: { search?: string; status?: ServiceContractStatus },
+) {
+  if (filters.status) {
+    query.where("service_contracts.status", filters.status);
+  }
+
+  if (filters.search) {
+    query.where((builder) => {
+      builder
+        .whereILike("service_contracts.name", `%${filters.search}%`)
+        .orWhereILike("service_contracts.contract_number", `%${filters.search}%`)
+        .orWhereILike("clients.name", `%${filters.search}%`)
+        .orWhereILike("clients.document", `%${filters.search}%`);
+    });
+  }
+
+  return query;
+}
+
+async function requireServiceContractById(id: string, branchId: string) {
+  const contract = await getServiceContractById(id, branchId);
+
+  if (!contract) {
+    throw new Error("Service contract was not found after persistence");
+  }
+
+  return contract;
+}

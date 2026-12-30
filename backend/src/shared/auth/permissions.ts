@@ -8,6 +8,7 @@ export const employeePermissionValues = [
   "MANAGE_CASH_REGISTER",
   "VIEW_REPORTS",
   "VIEW_WHATSAPP_CHATS",
+  "MANAGE_SERVICE_CONTRACTS",
 ] as const;
 
 export type EmployeePermission = (typeof employeePermissionValues)[number];

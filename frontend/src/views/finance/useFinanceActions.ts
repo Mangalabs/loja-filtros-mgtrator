@@ -283,6 +283,23 @@ export function useFinanceActions({
     return response.data;
   }
 
+  async function linkServiceFiscalDocumentContract(
+    document: ServiceFiscalDocument,
+    serviceContractId: string | null,
+  ) {
+    let updatedDocument: ServiceFiscalDocument | null = null;
+    const completed = await runAction(async () => {
+      const response = await apiPatch<ApiResult<ServiceFiscalDocument>>(
+        `/service-fiscal-documents/${document.id}/service-contract`,
+        { serviceContractId },
+      );
+      updatedDocument = response.data;
+      await refreshFiscalFlow();
+    });
+
+    return completed ? updatedDocument : null;
+  }
+
   async function cancelServiceFiscalDocument(
     document: ServiceFiscalDocument,
     justification: string,
@@ -499,6 +516,7 @@ export function useFinanceActions({
     createCashRegisterMovement,
     issueManualFiscalDocument,
     issueServiceFiscalDocument,
+    linkServiceFiscalDocumentContract,
     issueFiscalDocumentCorrectionLetter,
     openCashRegister,
     previewManualFiscalDocument,

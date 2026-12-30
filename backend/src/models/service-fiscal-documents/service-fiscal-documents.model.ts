@@ -9,6 +9,11 @@ import type {
 export type ServiceFiscalDocument = {
   id: string;
   branchId: string;
+  serviceContractId: string | null;
+  serviceContractName: string | null;
+  serviceContractUpdatedByUserId: string | null;
+  serviceContractUpdatedByUserName: string | null;
+  serviceContractUpdatedAt: Date | null;
   fiscalServiceId: string;
   fiscalServiceName: string;
   provider: FiscalProviderName;
@@ -40,6 +45,7 @@ export type ServiceFiscalDocument = {
 
 export type ServiceFiscalDocumentInput = {
   branchId: string;
+  serviceContractId: string | null;
   fiscalServiceId: string;
   provider: FiscalProviderName;
   environment: FiscalEnvironment;
@@ -74,6 +80,11 @@ export type ServiceFiscalDocumentStatusInput = Pick<
 const columns = [
   "service_fiscal_documents.id",
   "service_fiscal_documents.branch_id as branchId",
+  "service_fiscal_documents.service_contract_id as serviceContractId",
+  "service_contracts.name as serviceContractName",
+  "service_fiscal_documents.service_contract_updated_by_user_id as serviceContractUpdatedByUserId",
+  "contract_update_user.name as serviceContractUpdatedByUserName",
+  "service_fiscal_documents.service_contract_updated_at as serviceContractUpdatedAt",
   "service_fiscal_documents.fiscal_service_id as fiscalServiceId",
   "fiscal_services.name as fiscalServiceName",
   "service_fiscal_documents.provider",
@@ -122,6 +133,11 @@ export async function insertServiceFiscalDocument(
   const [created] = await db("service_fiscal_documents")
     .insert({
       branch_id: input.branchId,
+      service_contract_id: input.serviceContractId,
+      service_contract_updated_by_user_id: input.serviceContractId
+        ? input.issuedByUserId
+        : null,
+      service_contract_updated_at: input.serviceContractId ? db.fn.now() : null,
       fiscal_service_id: input.fiscalServiceId,
       provider: input.provider,
       environment: input.environment,
@@ -163,12 +179,20 @@ export async function listServiceFiscalDocuments(filters: {
   limit: number;
   offset: number;
   status?: FiscalProviderStatus;
+  serviceContractId?: string;
 }): Promise<{ data: ServiceFiscalDocument[]; total: number }> {
   const baseFilters = (builder: Knex.QueryBuilder) => {
     builder.where("service_fiscal_documents.branch_id", filters.branchId);
 
     if (filters.status) {
       builder.where("service_fiscal_documents.status", filters.status);
+    }
+
+    if (filters.serviceContractId) {
+      builder.where(
+        "service_fiscal_documents.service_contract_id",
+        filters.serviceContractId,
+      );
     }
   };
   const [data, countRow] = await Promise.all([
@@ -183,12 +207,33 @@ export async function listServiceFiscalDocuments(filters: {
         if (filters.status) {
           builder.where("status", filters.status);
         }
+        if (filters.serviceContractId) {
+          builder.where("service_contract_id", filters.serviceContractId);
+        }
       })
       .count<{ count: string }>("id as count")
       .first(),
   ]);
 
   return { data, total: Number(countRow?.count ?? 0) };
+}
+
+export async function updateServiceFiscalDocumentContract(
+  id: string,
+  branchId: string,
+  serviceContractId: string | null,
+  updatedByUserId: string,
+): Promise<ServiceFiscalDocument | null> {
+  const updated = await db("service_fiscal_documents")
+    .where({ id, branch_id: branchId })
+    .update({
+      service_contract_id: serviceContractId,
+      service_contract_updated_by_user_id: updatedByUserId,
+      service_contract_updated_at: db.fn.now(),
+      updated_at: db.fn.now(),
+    });
+
+  return updated ? getServiceFiscalDocumentById(id, branchId) : null;
 }
 
 export async function updateServiceFiscalDocumentStatus(
@@ -269,6 +314,16 @@ function query(database: Knex | Knex.Transaction) {
       "service_fiscal_documents.fiscal_service_id",
     )
     .join("users", "users.id", "service_fiscal_documents.issued_by_user_id")
+    .leftJoin(
+      "service_contracts",
+      "service_contracts.id",
+      "service_fiscal_documents.service_contract_id",
+    )
+    .leftJoin(
+      { contract_update_user: "users" },
+      "contract_update_user.id",
+      "service_fiscal_documents.service_contract_updated_by_user_id",
+    )
     .leftJoin(
       { cancellation_user: "users" },
       "cancellation_user.id",

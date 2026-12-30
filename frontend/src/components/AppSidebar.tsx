@@ -13,6 +13,7 @@ import {
   Tags,
   Truck,
   Building2,
+  BriefcaseBusiness,
   Users,
   UserRound,
   MessagesSquare,
@@ -223,6 +224,22 @@ export function AppSidebar({
             Histórico de vendas
           </NavButton>
         </NavSection>
+
+        {canAccess('service-contracts') ? (
+          <NavSection
+            active={isSectionActive('services')}
+            icon={<BriefcaseBusiness size={17} />}
+            open={openSections.services}
+            title='Serviços'
+            onToggle={() => onToggleSection('services')}>
+            <NavButton
+              active={view === 'service-contracts'}
+              icon={<BriefcaseBusiness size={18} />}
+              onClick={() => onSelectView('service-contracts')}>
+              Contratos de serviço
+            </NavButton>
+          </NavSection>
+        ) : null}
 
         {[
           'fiscal-settings',

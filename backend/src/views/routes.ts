@@ -26,6 +26,7 @@ import { reportsRoutes } from "./reports/reports.routes.js";
 import { rootRoutes } from "./root/root.routes.js";
 import { salesRoutes } from "./sales/sales.routes.js";
 import { serviceFiscalDocumentsRoutes } from "./service-fiscal-documents/service-fiscal-documents.routes.js";
+import { serviceContractsRoutes } from "./service-contracts/service-contracts.routes.js";
 import { shippingOrdersRoutes } from "./shipping-orders/shipping-orders.routes.js";
 import { stockAdjustmentsRoutes } from "./stock-adjustments/stock-adjustments.routes.js";
 import { stockEntriesRoutes } from "./stock-entries/stock-entries.routes.js";
@@ -61,6 +62,7 @@ export function registerRoutes(app: Express): void {
   app.use(reportsRoutes);
   app.use(salesRoutes);
   app.use(serviceFiscalDocumentsRoutes);
+  app.use(serviceContractsRoutes);
   app.use(shippingOrdersRoutes);
   app.use(stockAdjustmentsRoutes);
   app.use(stockEntriesRoutes);

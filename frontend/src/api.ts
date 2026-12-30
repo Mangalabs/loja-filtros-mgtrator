@@ -332,7 +332,8 @@ export type EmployeePermission =
   | "MANAGE_FISCAL_DOCUMENTS"
   | "MANAGE_CASH_REGISTER"
   | "VIEW_REPORTS"
-  | "VIEW_WHATSAPP_CHATS";
+  | "VIEW_WHATSAPP_CHATS"
+  | "MANAGE_SERVICE_CONTRACTS";
 
 export type WhatsappChannel = {
   id: string;
@@ -699,6 +700,7 @@ export type ManualFiscalDocumentDraft = {
 };
 
 export type ServiceFiscalDocumentInput = {
+  serviceContractId: string | null;
   serviceId: string;
   competenceDate: string;
   serviceDescription: string;
@@ -742,6 +744,11 @@ export type ServiceFiscalDocumentDraft = {
 export type ServiceFiscalDocument = {
   id: string;
   branchId: string;
+  serviceContractId: string | null;
+  serviceContractName: string | null;
+  serviceContractUpdatedByUserId: string | null;
+  serviceContractUpdatedByUserName: string | null;
+  serviceContractUpdatedAt: string | null;
   fiscalServiceId: string;
   fiscalServiceName: string;
   provider: "MOCK" | "FOCUS";
@@ -766,6 +773,14 @@ export type ServiceFiscalDocument = {
   cancelledByUserName: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+export type ServiceFiscalDocumentContractOption = {
+  id: string;
+  name: string;
+  contractNumber: string | null;
+  clientName: string;
+  status: ServiceContractStatus;
 };
 
 export type PaginatedServiceFiscalDocuments = {
@@ -817,6 +832,194 @@ export type FiscalService = {
   active: boolean;
   createdAt: string;
   updatedAt: string;
+};
+
+export type ServiceContractStatus =
+  | "DRAFT"
+  | "ACTIVE"
+  | "COMPLETED"
+  | "CANCELLED";
+
+export type ServiceContractValueCalculationMode = "TOTAL" | "MONTHLY";
+
+export type ServiceContract = {
+  id: string;
+  branchId: string;
+  clientId: string;
+  clientName: string;
+  clientDocument: string | null;
+  fiscalServiceId: string | null;
+  fiscalServiceName: string | null;
+  createdByUserId: string;
+  createdByUserName: string;
+  name: string;
+  contractNumber: string | null;
+  totalValue: string;
+  valueCalculationMode: ServiceContractValueCalculationMode;
+  monthlyValue: string | null;
+  startDate: string;
+  endDate: string;
+  durationMonths: number;
+  averageMonthlyValue: string;
+  status: ServiceContractStatus;
+  notes: string | null;
+  attachmentFileName: string | null;
+  attachmentSize: number | null;
+  attachmentUploadedAt: string | null;
+  attachmentUploadedByUserId: string | null;
+  attachmentUploadedByUserName: string | null;
+  recordedExpenseTotal: string;
+  remainingValue: string;
+  expenseCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ServiceContractExpenseCategory =
+  | "MATERIALS"
+  | "LABOR"
+  | "TRAVEL"
+  | "FUEL"
+  | "ACCOMMODATION"
+  | "MEALS"
+  | "THIRD_PARTY"
+  | "TAXES"
+  | "OTHER";
+
+export type ServiceContractExpense = {
+  id: string;
+  branchId: string;
+  serviceContractId: string;
+  createdByUserId: string;
+  createdByUserName: string;
+  updatedByUserId: string;
+  updatedByUserName: string;
+  category: ServiceContractExpenseCategory;
+  description: string;
+  amount: string;
+  expenseDate: string;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ServiceContractExpensePage = {
+  items: ServiceContractExpense[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+};
+
+export type ServiceContractExpenseInput = {
+  category: ServiceContractExpenseCategory;
+  description: string;
+  amount: number;
+  expenseDate: string;
+  notes: string | null;
+};
+
+export type ServiceContractReceipt = {
+  id: string;
+  branchId: string;
+  serviceContractId: string;
+  createdByUserId: string;
+  createdByUserName: string;
+  updatedByUserId: string;
+  updatedByUserName: string;
+  description: string;
+  amount: string;
+  receivedDate: string;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ServiceContractReceiptPage = {
+  items: ServiceContractReceipt[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+};
+
+export type ServiceContractReceiptInput = {
+  description: string;
+  amount: number;
+  receivedDate: string;
+  notes: string | null;
+};
+
+export type ServiceContractReceiptAttachment = {
+  id: string;
+  branchId: string;
+  serviceContractId: string;
+  serviceContractReceiptId: string;
+  uploadedByUserId: string;
+  uploadedByUserName: string;
+  fileName: string;
+  mimeType: "application/pdf" | "application/xml";
+  fileSize: number;
+  createdAt: string;
+};
+
+export type ServiceContractAnalytics = {
+  contractId: string;
+  monthlyRevenue: string;
+  totalReceived: string;
+  receivableAmount: string;
+  totalExpenses: string;
+  remainingValue: string;
+  actualCashResult: string;
+  receiptProgressPercentage: string;
+  costPercentage: string;
+  remainingPercentage: string;
+  elapsedContractMonths: number;
+  averageMonthlyReceived: string;
+  averageMonthlyExpense: string;
+  averageMonthlyResult: string;
+  averageMonthlyCashResult: string;
+  monthly: Array<{
+    period: string;
+    label: string;
+    plannedRevenue: string;
+    receivedRevenue: string;
+    expenses: string;
+    result: string;
+    cashResult: string;
+    plannedVariance: string;
+    cumulativeReceived: string;
+    cumulativeExpenses: string;
+    actualCashBalance: string;
+    remainingContractValue: string;
+  }>;
+  categories: Array<{
+    category: ServiceContractExpenseCategory;
+    amount: string;
+    percentage: string;
+  }>;
+};
+
+export type ServiceContractPage = {
+  items: ServiceContract[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+};
+
+export type ServiceContractInput = {
+  clientId: string;
+  fiscalServiceId: string | null;
+  name: string;
+  contractNumber: string | null;
+  valueCalculationMode: ServiceContractValueCalculationMode;
+  totalValue?: number;
+  monthlyValue?: number | null;
+  startDate: string;
+  endDate: string;
+  status: ServiceContractStatus;
+  notes: string | null;
 };
 
 export type CommercialSettings = {
@@ -1300,6 +1503,32 @@ export async function apiPut<T>(path: string, body: unknown): Promise<T> {
   return apiWrite<T>(path, "PUT", body);
 }
 
+export async function apiPutFile<T>(path: string, file: File): Promise<T> {
+  const response = await fetch(apiUrl(path), {
+    method: "PUT",
+    credentials: "include",
+    headers: apiHeaders({ "content-type": "application/pdf" }),
+    body: file,
+  });
+
+  return parseResponse<T>(response, path);
+}
+
+export async function apiPostFile<T>(
+  path: string,
+  file: File,
+  contentType = file.type || "application/octet-stream",
+): Promise<T> {
+  const response = await fetch(apiUrl(path), {
+    method: "POST",
+    credentials: "include",
+    headers: apiHeaders({ "content-type": contentType }),
+    body: file,
+  });
+
+  return parseResponse<T>(response, path);
+}
+
 export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
   return apiWrite<T>(path, "PATCH", body);
 }
@@ -1330,6 +1559,15 @@ export async function downloadApiFile(path: string, filename: string) {
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+}
+
+export async function apiGetFile(path: string) {
+  const response = await fetch(apiUrl(path), {
+    credentials: "include",
+    headers: apiHeaders(),
+  });
+
+  return parseFileResponse(response, path);
 }
 
 export async function openApiFile(path: string, body?: unknown) {

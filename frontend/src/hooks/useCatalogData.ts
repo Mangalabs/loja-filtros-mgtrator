@@ -257,7 +257,8 @@ export function useCatalogData(user: AuthUser, activeBranchId: string) {
           ? apiGet<ApiResult<FiscalSettings>>("/fiscal-settings")
           : emptyResult<FiscalSettings | null>(null),
         canAccessView(user, "fiscal-settings") ||
-        canAccessView(user, "service-fiscal-document")
+        canAccessView(user, "service-fiscal-document") ||
+        canAccessView(user, "service-contracts")
           ? apiGet<ApiResult<FiscalService[]>>("/fiscal-services")
           : emptyResult<FiscalService[]>([]),
         fetchCommercialSettings(),
@@ -489,7 +490,8 @@ export function useCatalogData(user: AuthUser, activeBranchId: string) {
         ? apiGet<ApiResult<FiscalSettings>>("/fiscal-settings")
         : emptyResult<FiscalSettings | null>(null),
       canAccessView(user, "fiscal-settings") ||
-      canAccessView(user, "service-fiscal-document")
+      canAccessView(user, "service-fiscal-document") ||
+      canAccessView(user, "service-contracts")
         ? apiGet<ApiResult<FiscalService[]>>("/fiscal-services")
         : emptyResult<FiscalService[]>([]),
       apiGet<ApiResult<ReportsOverview>>("/reports/overview"),

@@ -1,4 +1,5 @@
 export type ServiceFiscalDocumentInput = {
+  serviceContractId?: string | null;
   serviceId: string;
   competenceDate: string;
   serviceDescription: string;
