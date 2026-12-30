@@ -10,13 +10,13 @@ export const errorHandler: ErrorRequestHandler = (
   _next,
 ) => {
   if (isPayloadTooLargeError(error)) {
-    const isContractFileLimit =
-      "limit" in error && error.limit === 10 * 1024 * 1024;
+    const fileLimit = "limit" in error && (error.limit === 10 * 1024 * 1024 || error.limit === 50 * 1024 * 1024)
+      ? Number(error.limit) / (1024 * 1024) : null;
     response.status(413).json({
       code: 413,
       status: "error",
-      message: isContractFileLimit
-        ? "O arquivo enviado deve ter no maximo 10 MB."
+      message: fileLimit
+        ? `O arquivo enviado deve ter no maximo ${fileLimit} MB.`
         : "O conteudo enviado excede o limite permitido.",
     });
     return;

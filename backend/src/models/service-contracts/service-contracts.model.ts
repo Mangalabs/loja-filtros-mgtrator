@@ -31,6 +31,7 @@ export type ServiceContract = {
   status: ServiceContractStatus;
   notes: string | null;
   attachmentFileName: string | null;
+  attachmentCount: number;
   attachmentSize: number | null;
   attachmentUploadedAt: Date | null;
   attachmentUploadedByUserId: string | null;
@@ -249,16 +250,23 @@ export async function listServiceContractOptions(branchId: string) {
     ]);
 }
 
-export async function upsertServiceContractAttachment(input: {
+type ContractAttachmentInput = {
   branchId: string;
   serviceContractId: string;
   uploadedByUserId: string;
   fileName: string;
   mimeType: string;
   content: Buffer;
-}) {
-  await db("service_contract_attachments")
-    .insert({
+};
+
+export async function upsertServiceContractAttachment(input: ContractAttachmentInput) {
+  // Preserve the legacy single-file PUT: replace only the first attachment.
+  await db.transaction(async (trx) => {
+    await lockServiceContract(input.serviceContractId, input.branchId, trx);
+    const first = await trx("service_contract_attachments")
+      .where({ service_contract_id: input.serviceContractId, branch_id: input.branchId })
+      .orderBy("created_at").orderBy("id").first("id");
+    const row = {
       branch_id: input.branchId,
       service_contract_id: input.serviceContractId,
       uploaded_by_user_id: input.uploadedByUserId,
@@ -266,30 +274,57 @@ export async function upsertServiceContractAttachment(input: {
       mime_type: input.mimeType,
       file_size: input.content.length,
       content: input.content,
-    })
-    .onConflict("service_contract_id")
-    .merge({
-      branch_id: input.branchId,
-      uploaded_by_user_id: input.uploadedByUserId,
-      file_name: input.fileName,
-      mime_type: input.mimeType,
-      file_size: input.content.length,
-      content: input.content,
-      updated_at: db.fn.now(),
-    });
+    };
+    if (first) {
+      await trx("service_contract_attachments").where("id", first.id)
+        .update({ ...row, updated_at: trx.fn.now() });
+    } else {
+      await trx("service_contract_attachments").insert(row);
+    }
+  });
 
   return requireServiceContractById(input.serviceContractId, input.branchId);
+}
+
+export async function createServiceContractAttachment(input: ContractAttachmentInput) {
+  const [created] = await db("service_contract_attachments").insert({
+    branch_id: input.branchId,
+    service_contract_id: input.serviceContractId,
+    uploaded_by_user_id: input.uploadedByUserId,
+    file_name: input.fileName,
+    mime_type: input.mimeType,
+    file_size: input.content.length,
+    content: input.content,
+  }).returning("id");
+  return { id: created.id as string };
+}
+
+export async function listServiceContractAttachments(id: string, branchId: string, page: number, limit: number) {
+  const filters = { "files.service_contract_id": id, "files.branch_id": branchId };
+  const [count, items] = await Promise.all([
+    db("service_contract_attachments as files").where(filters).count<{ count: string }>("*").first(),
+    db("service_contract_attachments as files").where(filters)
+      .join("users", "users.id", "files.uploaded_by_user_id")
+      .select("files.id", "files.file_name as fileName", "files.file_size as fileSize",
+        "files.updated_at as uploadedAt", "users.name as uploadedByUserName")
+      .orderBy("files.created_at", "desc").orderBy("files.id", "desc")
+      .limit(limit).offset((page - 1) * limit),
+  ]);
+  return { items, total: Number(count?.count ?? 0), page, limit };
 }
 
 export async function getServiceContractAttachment(
   serviceContractId: string,
   branchId: string,
+  attachmentId?: string,
 ) {
   return db("service_contract_attachments")
     .where({
       service_contract_id: serviceContractId,
       branch_id: branchId,
     })
+    .modify((query) => { if (attachmentId) query.where("id", attachmentId); })
+    .orderBy("created_at").orderBy("id")
     .first<{
       fileName: string;
       mimeType: string;
@@ -306,6 +341,13 @@ export async function lockServiceContract(id: string, branchId: string, trx: Kne
 }
 
 function serviceContractsQuery(branchId: string, connection: Knex = db) {
+  const firstAttachment = connection("service_contract_attachments")
+    .where("branch_id", branchId)
+    .distinctOn("service_contract_id")
+    .select("service_contract_id", "file_name", "file_size", "updated_at", "uploaded_by_user_id")
+    .select(connection.raw("count(*) over (partition by service_contract_id)::integer as attachment_count"))
+    .orderBy("service_contract_id").orderBy("created_at").orderBy("id")
+    .as("service_contract_attachments");
   const periodSummary = connection("service_contract_periods")
     .where("branch_id", branchId).select("service_contract_id")
     .sum({ total: "amount" }).groupBy("service_contract_id").as("period_summary");
@@ -327,7 +369,7 @@ function serviceContractsQuery(branchId: string, connection: Knex = db) {
     )
     .join("users", "users.id", "service_contracts.created_by_user_id")
     .leftJoin(
-      "service_contract_attachments",
+      firstAttachment,
       "service_contract_attachments.service_contract_id",
       "service_contracts.id",
     )
@@ -343,6 +385,7 @@ function serviceContractsQuery(branchId: string, connection: Knex = db) {
     )
     .select<ServiceContract[]>(serviceContractColumns)
     .select({
+      attachmentCount: connection.raw("coalesce(service_contract_attachments.attachment_count, 0)::integer"),
       adjustedTotalValue: connection.raw("coalesce(period_summary.total, service_contracts.total_value)"),
       hasPeriodAdjustments: connection.raw("period_summary.service_contract_id is not null"),
       recordedExpenseTotal: db.raw(

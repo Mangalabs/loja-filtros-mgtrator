@@ -11360,7 +11360,71 @@ describe("catalog routes", () => {
     assert.equal(blockedReceiptAttachmentDownload.status, 404);
     assert.equal(attachment.status, 200);
     assert.equal(blockedAttachment.status, 404);
+    const appended = await requestRawFileJson<{ id: string }>(
+      `/service-contracts/${created.body.data?.id}/attachments?filename=aditivo.pdf`,
+      Buffer.from("%PDF-1.7\naditivo"), "application/pdf",
+    );
+    assert.equal(appended.status, 201);
+    assert.equal((await request(`/service-contracts/${created.body.data?.id}/attachments`, {
+      headers: { "x-active-branch-id": branch.body.data.id },
+    })).status, 404);
+    assert.equal((await requestRaw(`/service-contracts/${created.body.data?.id}/attachments/${appended.body.data?.id}`, {
+      headers: { "x-active-branch-id": branch.body.data.id },
+    })).status, 404);
+    assert.equal((await requestRawFileJson(`/service-contracts/${created.body.data?.id}/attachments?filename=outro.pdf`,
+      Buffer.from("%PDF-1.7\noutra filial"), "application/pdf", { branchId: branch.body.data.id },
+    )).status, 404);
     assert.equal(blockedAiAnalysis.status, 404);
+  });
+
+  it("preserves multiple contract PDFs including files above 10 MB and validates uploads", async () => {
+    const client = await request<Client>("/clients", {
+      method: "POST", body: { personType: "PJ", name: "Cliente multiplos anexos" },
+    });
+    const input = {
+      clientId: client.body.data?.id, name: "Contrato com aditivos", totalValue: 1000,
+      fiscalServiceId: null, contractNumber: null, notes: null,
+      startDate: "2027-01-01", endDate: "2027-12-31", status: "ACTIVE",
+    };
+    const created = await request<ServiceContract>("/service-contracts", { method: "POST", body: input });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const path = `/service-contracts/${created.body.data?.id}`;
+    const original = Buffer.from("%PDF-1.7\ncontrato original");
+    assert.equal((await requestBinaryJson(`${path}/attachment?filename=original.pdf`, original)).status, 200);
+    const largePdf = Buffer.alloc(11 * 1024 * 1024, 32);
+    largePdf.write("%PDF-1.7\naditivo acima de 10 MB");
+    const appended = await requestRawFileJson<{ id: string }>(`${path}/attachments?filename=aditivo.pdf`, largePdf, "application/pdf");
+    assert.equal(appended.status, 201, JSON.stringify(appended.body));
+    type FilesPage = { items: Array<{ id: string; fileName: string; fileSize: number; content?: unknown }>; total: number };
+    const files = await request<FilesPage>(`${path}/attachments?page=1&limit=5`);
+    assert.equal(files.status, 200);
+    assert.equal(files.body.data?.total, 2);
+    assert.equal(files.body.data?.items.length, 2);
+    assert.ok(files.body.data?.items.every((file) => file.content === undefined));
+    assert.deepEqual((await requestRaw(`${path}/attachment`)).body, original);
+    assert.deepEqual((await requestRaw(`${path}/attachments/${appended.body.data?.id}`)).body, largePdf);
+    const list = await request<{ items: Array<{ attachmentCount: number }>; total: number }>("/service-contracts");
+    assert.equal(list.body.data?.total, 1);
+    assert.equal(list.body.data?.items.length, 1);
+    assert.equal(list.body.data?.items[0]?.attachmentCount, 2);
+    assert.deepEqual((await request<FilesPage>(`${path}/attachments?page=2&limit=5`)).body.data?.items, []);
+    const replacement = Buffer.from("%PDF-1.7\nsubstituicao pela rota antiga");
+    assert.equal((await requestBinaryJson(`${path}/attachment?filename=revisado.pdf`, replacement)).status, 200);
+    assert.deepEqual((await requestRaw(`${path}/attachment`)).body, replacement);
+    assert.equal((await request<FilesPage>(`${path}/attachments`)).body.data?.total, 2);
+    assert.deepEqual((await requestRaw(`${path}/attachments/${appended.body.data?.id}`)).body, largePdf);
+    const other = await request<ServiceContract>("/service-contracts", { method: "POST", body: { ...input, name: "Outro contrato" } });
+    assert.equal((await requestRaw(`/service-contracts/${other.body.data?.id}/attachments/${appended.body.data?.id}`)).status, 404);
+    const invalid = await requestRawFileJson(`${path}/attachments?filename=invalido.pdf`, Buffer.from("nao e PDF"), "application/pdf");
+    assert.equal(invalid.status, 422);
+    const empty = await requestRawFileJson(`${path}/attachments?filename=vazio.pdf`, Buffer.alloc(0), "application/pdf");
+    assert.equal(empty.status, 422);
+    const invalidType = await requestRawFileJson(`${path}/attachments?filename=arquivo.txt`, original, "text/plain");
+    assert.equal(invalidType.status, 415);
+    const oversized = await requestRawFileJson(`${path}/attachments?filename=grande.pdf`, Buffer.alloc(50 * 1024 * 1024 + 1), "application/pdf");
+    assert.equal(oversized.status, 413);
+    assert.match(oversized.body.message ?? "", /50 MB/);
+    assert.equal((await request<FilesPage>(`${path}/attachments`)).body.data?.total, 2);
   });
 
   it("adjusts contract months and future rates without rewriting past periods or receipts", async () => {
@@ -11543,6 +11607,17 @@ describe("catalog routes", () => {
       body: { period: "2026-12", amount: 100, scope: "SINGLE", reason: "Sem permissao" },
     });
     assert.equal(blockedPeriods.status, 403);
+    const attachmentPath = `/service-contracts/${contract.body.data?.id}/attachments`;
+    assert.equal((await request(attachmentPath, { cookie: blockedLogin.cookie })).status, 403);
+    assert.equal((await requestRawFileJson(`${attachmentPath}?filename=sem-permissao.pdf`,
+      Buffer.from("%PDF-1.7\nsem permissao"), "application/pdf", { cookie: blockedLogin.cookie },
+    )).status, 403);
+    const allowedAttachment = await requestRawFileJson<{ id: string }>(`${attachmentPath}?filename=permitido.pdf`,
+      Buffer.from("%PDF-1.7\npermitido"), "application/pdf", { cookie: allowedLogin.cookie },
+    );
+    assert.equal(allowedAttachment.status, 201);
+    assert.equal((await requestRaw(`${attachmentPath}/${allowedAttachment.body.data?.id}`, { cookie: blockedLogin.cookie })).status, 403);
+    assert.equal((await requestRaw(`${attachmentPath}/${allowedAttachment.body.data?.id}`, { cookie: allowedLogin.cookie })).status, 200);
     const allowedExport = await requestRaw(
       `/service-contracts/${contract.body.data?.id}/analysis.json`,
       { cookie: allowedLogin.cookie },
@@ -13665,6 +13740,7 @@ async function requestRawFileJson<T>(
   path: string,
   body: Uint8Array,
   contentType: string,
+  options: { cookie?: string; branchId?: string } = {},
 ) {
   const requestBody = new ArrayBuffer(body.byteLength);
   new Uint8Array(requestBody).set(body);
@@ -13672,8 +13748,8 @@ async function requestRawFileJson<T>(
     method: "POST",
     headers: {
       "content-type": contentType,
-      "x-active-branch-id": defaultBranchId,
-      cookie: authCookie,
+      "x-active-branch-id": options.branchId ?? defaultBranchId,
+      cookie: options.cookie ?? authCookie,
     },
     body: requestBody,
   });

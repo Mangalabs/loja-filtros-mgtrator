@@ -2,6 +2,8 @@ import express, { Router } from "express";
 import { z } from "zod";
 import {
   downloadServiceContractAttachment,
+  indexServiceContractAttachments,
+  storeServiceContractAttachment,
   generateServiceContractAiAnalysis,
   generateServiceContractReport,
   indexServiceContracts,
@@ -46,6 +48,7 @@ const periodAdjustmentSchema = z.object({
 const statusSchema = z.enum(["DRAFT", "ACTIVE", "COMPLETED", "CANCELLED"]);
 const valueCalculationModeSchema = z.enum(["TOTAL", "MONTHLY"]);
 const paramsSchema = z.object({ id: z.uuid() });
+const contractAttachmentParamsSchema = paramsSchema.extend({ attachmentId: z.uuid() });
 const expenseParamsSchema = z.object({
   id: z.uuid(),
   expenseId: z.uuid(),
@@ -290,6 +293,44 @@ serviceContractsRoutes.get(
   },
 );
 
+serviceContractsRoutes.get(
+  "/service-contracts/:id/attachments",
+  requirePermission("MANAGE_SERVICE_CONTRACTS"),
+  async (request, response) => {
+    const { id } = paramsSchema.parse(request.params);
+    const { page, limit } = listQuerySchema.parse(request.query);
+    response.json(await indexServiceContractAttachments(id, requireActiveBranchId(response.locals), page, limit));
+  },
+);
+
+serviceContractsRoutes.post(
+  "/service-contracts/:id/attachments",
+  requirePermission("MANAGE_SERVICE_CONTRACTS"),
+  express.raw({ type: "application/pdf", limit: "50mb" }),
+  async (request, response) => {
+    const { id } = paramsSchema.parse(request.params);
+    const { filename } = attachmentQuerySchema.parse(request.query);
+    response.status(201).json(await storeServiceContractAttachment(
+      id, requireActiveBranchId(response.locals), response.locals.authenticatedUser.id,
+      { fileName: filename, mimeType: request.headers["content-type"], content: request.body },
+    ));
+  },
+);
+
+serviceContractsRoutes.get(
+  "/service-contracts/:id/attachments/:attachmentId",
+  requirePermission("MANAGE_SERVICE_CONTRACTS"),
+  async (request, response) => {
+    const { id, attachmentId } = contractAttachmentParamsSchema.parse(request.params);
+    const file = await downloadServiceContractAttachment(id, requireActiveBranchId(response.locals), attachmentId);
+    response.setHeader("Content-Type", file.mimeType)
+      .setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeFileName(file.fileName)}`)
+      .setHeader("Cache-Control", "private, no-store")
+      .setHeader("X-Content-Type-Options", "nosniff")
+      .send(file.content);
+  },
+);
+
 function encodeFileName(fileName: string) {
   return encodeURIComponent(fileName).replace(/[!'()*]/g, (character) =>
     `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
@@ -474,7 +515,7 @@ serviceContractsRoutes.put(
 serviceContractsRoutes.put(
   "/service-contracts/:id/attachment",
   requirePermission("MANAGE_SERVICE_CONTRACTS"),
-  express.raw({ type: "application/pdf", limit: "10mb" }),
+  express.raw({ type: "application/pdf", limit: "50mb" }),
   async (request, response) => {
     const { id } = paramsSchema.parse(request.params);
     const { filename } = attachmentQuerySchema.parse(request.query);

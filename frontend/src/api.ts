@@ -866,6 +866,7 @@ export type ServiceContract = {
   status: ServiceContractStatus;
   notes: string | null;
   attachmentFileName: string | null;
+  attachmentCount: number;
   attachmentSize: number | null;
   attachmentUploadedAt: string | null;
   attachmentUploadedByUserId: string | null;
@@ -875,6 +876,21 @@ export type ServiceContract = {
   expenseCount: number;
   createdAt: string;
   updatedAt: string;
+};
+
+export type ServiceContractAttachment = {
+  id: string;
+  fileName: string;
+  fileSize: number;
+  uploadedAt: string;
+  uploadedByUserName: string;
+};
+
+export type ServiceContractAttachmentPage = {
+  items: ServiceContractAttachment[];
+  total: number;
+  page: number;
+  limit: number;
 };
 
 export type ServiceContractExpenseCategory =

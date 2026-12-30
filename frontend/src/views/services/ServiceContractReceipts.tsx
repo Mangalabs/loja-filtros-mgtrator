@@ -129,6 +129,8 @@ export function ServiceContractReceipts({
 
   async function saveReceipt(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const attachAfterSave =
+      (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'attachments'
     setError('')
     setSuccess('')
     const amount = parseMoney(form.amount)
@@ -149,19 +151,18 @@ export function ServiceContractReceipts({
     try {
       const wasEditing = Boolean(editingReceipt)
 
-      if (editingReceipt) {
-        await apiPut<ApiResult<ServiceContractReceipt>>(
-          `/service-contracts/${contractId}/receipts/${editingReceipt.id}`,
-          input,
-        )
-      } else {
-        await apiPost<ApiResult<ServiceContractReceipt>>(
-          `/service-contracts/${contractId}/receipts`,
-          input,
-        )
-      }
+      const saved = editingReceipt
+        ? await apiPut<ApiResult<ServiceContractReceipt>>(
+            `/service-contracts/${contractId}/receipts/${editingReceipt.id}`,
+            input,
+          )
+        : await apiPost<ApiResult<ServiceContractReceipt>>(
+            `/service-contracts/${contractId}/receipts`,
+            input,
+          )
 
       setFormOpen(false)
+      if (attachAfterSave) setAttachmentsReceipt(saved.data)
       setSuccess(
         wasEditing
           ? 'Recebimento atualizado com sucesso.'
@@ -249,6 +250,11 @@ export function ServiceContractReceipts({
               {receipt.notes ? (
                 <span className='text-sm text-[#5f665f]'>{receipt.notes}</span>
               ) : null}
+              <div>
+                <SecondaryButton icon={<Paperclip size={16} />} onClick={() => setAttachmentsReceipt(receipt)}>
+                  Notas fiscais e anexos
+                </SecondaryButton>
+              </div>
               <span className='text-xs text-[#5f665f]'>
                 Registrado por {receipt.createdByUserName}
               </span>
@@ -443,7 +449,7 @@ function ReceiptAttachmentsDialog({
 
   return (
     <Dialog fullWidth maxWidth='md' open={Boolean(receipt)} onClose={closeDialog}>
-      <DialogTitle>Arquivos do recebimento</DialogTitle>
+      <DialogTitle>Notas fiscais e anexos do recebimento</DialogTitle>
       <DialogContent dividers>
         <div className='grid gap-4'>
           <div className='flex flex-wrap items-start justify-between gap-3'>
@@ -638,9 +644,12 @@ function ReceiptFormDialog({
             />
           </div>
         </DialogContent>
-        <DialogActions sx={{ px: 3, py: 2 }}>
+        <DialogActions sx={{ px: 3, py: 2, flexWrap: 'wrap', gap: 1 }}>
           <SecondaryButton disabled={saving} type='button' onClick={onClose}>
             Cancelar
+          </SecondaryButton>
+          <SecondaryButton disabled={saving} type='submit' name='nextAction' value='attachments' icon={<Paperclip size={16} />}>
+            Salvar e anexar notas
           </SecondaryButton>
           <PrimaryButton disabled={saving} type='submit'>
             {saving ? 'Salvando…' : 'Salvar recebimento'}

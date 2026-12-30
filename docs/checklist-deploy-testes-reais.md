@@ -44,6 +44,16 @@ Observacao: a primeira tentativa de testes backend falhou porque o Postgres loca
 7. Confirmar serie/proximo numero da NF-e no painel Focus antes da primeira nota real de cada CNPJ.
 8. Confirmar que as notas de teste em homologacao nao serao confundidas com producao.
 
+## Anexos de contratos e recebimentos — 2026-12-30
+
+- A migration `20261230110000_expand_service_contract_attachments.cjs` permite varios PDFs por contrato e eleva o limite para 50 MB por arquivo, sem apagar anexos existentes.
+- Coordenar a migration com a troca do backend: a versao antiga usa uma restricao de unicidade que sera removida. Suspender uploads durante essa janela, executar `npm run db:migrate` com a nova versao e iniciar o backend atualizado antes de liberar o frontend novo.
+- Conferir o limite do proxy da VPS. Em Nginx, a rota de upload precisa aceitar `client_max_body_size 50m;` ou maior. Validar a configuracao antes de recarregar o servico. Esta configuracao nao e alterada pelo codigo da aplicacao.
+- O formulario envia cada PDF separadamente. Se um envio falhar, os arquivos ja salvos permanecem; reenviar apenas os que falharam.
+- A reversao da migration e bloqueada se houver multiplos anexos ou arquivos acima de 10 MB, para evitar perda de documentos.
+- Recebimentos continuam aceitando PDF/XML de ate 10 MB por arquivo. O acesso fica visivel em **Notas fiscais e anexos** e no botao **Salvar e anexar notas**.
+- Apos publicar, conferir um contrato com anexo antigo, adicionar dois PDFs (incluindo um acima de 10 MB), visualizar/baixar ambos e anexar uma nota a um recebimento.
+
 ## Importacao inicial de estoque
 
 1. Validar o CSV recebido do sistema antigo antes de rodar o script:

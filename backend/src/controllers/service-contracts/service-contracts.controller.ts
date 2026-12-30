@@ -1,5 +1,7 @@
 import {
   createServiceContract,
+  createServiceContractAttachment,
+  listServiceContractAttachments,
   getServiceContractById,
   getServiceContractAttachment,
   lockServiceContract,
@@ -428,6 +430,36 @@ export async function replaceServiceContractAttachment(
     throw new AppError("Contrato de servico nao encontrado nesta filial.", 404);
   }
 
+  const contract = await upsertServiceContractAttachment({
+    branchId,
+    serviceContractId: id,
+    uploadedByUserId,
+    ...validateContractAttachment(input),
+  });
+
+  return { code: 200, status: "success", data: presentServiceContract(contract) };
+}
+
+export async function storeServiceContractAttachment(
+  id: string, branchId: string, uploadedByUserId: string,
+  input: { fileName: string; mimeType: string | undefined; content: unknown },
+) {
+  await requireServiceContract(id, branchId);
+  const data = await createServiceContractAttachment({
+    branchId, serviceContractId: id, uploadedByUserId,
+    ...validateContractAttachment(input),
+  });
+  return { code: 201, status: "success", data };
+}
+
+export async function indexServiceContractAttachments(id: string, branchId: string, page: number, limit: number) {
+  await requireServiceContract(id, branchId);
+  return { code: 200, status: "success", data: await listServiceContractAttachments(id, branchId, page, limit) };
+}
+
+function validateContractAttachment(input: {
+  fileName: string; mimeType: string | undefined; content: unknown;
+}) {
   const mimeType = input.mimeType?.split(";", 1)[0]?.trim().toLowerCase();
 
   if (mimeType !== "application/pdf") {
@@ -438,35 +470,27 @@ export async function replaceServiceContractAttachment(
     throw new AppError("O arquivo PDF do contrato esta vazio ou invalido.", 422);
   }
 
-  if (input.content.length > 10 * 1024 * 1024) {
-    throw new AppError("O arquivo PDF deve ter no maximo 10 MB.", 413);
+  if (input.content.length > 50 * 1024 * 1024) {
+    throw new AppError("O arquivo PDF deve ter no maximo 50 MB.", 413);
   }
 
   if (input.content.subarray(0, 5).toString("ascii") !== "%PDF-") {
     throw new AppError("O arquivo enviado nao possui um PDF valido.", 422);
   }
 
-  const contract = await upsertServiceContractAttachment({
-    branchId,
-    serviceContractId: id,
-    uploadedByUserId,
+  return {
     fileName: sanitizeAttachmentFileName(input.fileName),
     mimeType,
     content: input.content,
-  });
-
-  return {
-    code: 200,
-    status: "success",
-    data: presentServiceContract(contract),
   };
 }
 
 export async function downloadServiceContractAttachment(
   id: string,
   branchId: string,
+  attachmentId?: string,
 ) {
-  const attachment = await getServiceContractAttachment(id, branchId);
+  const attachment = await getServiceContractAttachment(id, branchId, attachmentId);
 
   if (!attachment) {
     throw new AppError("Contrato sem arquivo PDF anexado nesta filial.", 404);

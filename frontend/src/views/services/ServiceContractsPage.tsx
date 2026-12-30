@@ -20,7 +20,6 @@ import {
   FilePenLine,
   Plus,
   Search,
-  Upload,
   User,
   X,
 } from 'lucide-react'
@@ -34,12 +33,9 @@ import {
   useState,
 } from 'react'
 import {
-  apiGetFile,
   apiGet,
   apiPost,
   apiPut,
-  apiPutFile,
-  downloadApiFile,
   type ApiResult,
   type Client,
   type FiscalService,
@@ -66,6 +62,7 @@ import {
 } from '../../components/ui'
 import { formatCurrency } from '../../utils/format'
 import { ServiceContractExpenses } from './ServiceContractExpenses'
+import { ServiceContractAttachmentDialog } from './ServiceContractAttachments'
 
 type ServiceContractForm = {
   clientId: string
@@ -490,7 +487,7 @@ export function ServiceContractsPage({
                       },
                       {
                         icon: <FileText size={15} />,
-                        label: 'Arquivo do contrato',
+                        label: 'Arquivos do contrato',
                         onSelect: () => setAttachmentContract(contract),
                       },
                       {
@@ -827,9 +824,10 @@ function ServiceContractDrawer({
               title='Serviço relacionado'>
               <strong>{contract.fiscalServiceName ?? 'Não vinculado'}</strong>
             </DrawerSection>
-            <DrawerSection icon={<FileText size={15} />} title='Arquivo do contrato'>
+            <DrawerSection icon={<FileText size={15} />} title='Arquivos do contrato'>
               {contract.attachmentFileName ? (
                 <div className='grid gap-2'>
+                  <InlineNote>{contract.attachmentCount} arquivo(s) anexado(s).</InlineNote>
                   <strong className='break-all'>{contract.attachmentFileName}</strong>
                   <InlineNote>
                     {formatFileSize(contract.attachmentSize)}
@@ -847,8 +845,8 @@ function ServiceContractDrawer({
                 type='button'
                 onClick={() => onOpenAttachment(contract)}>
                 {contract.attachmentFileName
-                  ? 'Visualizar e gerenciar arquivo'
-                  : 'Anexar arquivo'}
+                  ? 'Visualizar e gerenciar arquivos'
+                  : 'Anexar arquivos'}
               </SecondaryButton>
             </DrawerSection>
             {canViewFiscalDocuments ? (
@@ -1063,253 +1061,6 @@ function DrawerSection({
     </section>
   )
 }
-
-function ServiceContractAttachmentDialog({
-  contract,
-  onChanged,
-  onClose,
-}: {
-  contract?: ServiceContract
-  onChanged: (contractId: string) => Promise<void>
-  onClose: () => void
-}) {
-  return (
-    <Dialog
-      fullWidth
-      maxWidth='lg'
-      open={Boolean(contract)}
-      onClose={onClose}>
-      {contract ? (
-        <>
-          <DialogTitle>Arquivo do contrato — {contract.name}</DialogTitle>
-          <DialogContent dividers>
-            <div className='grid gap-5'>
-              <ServiceContractAttachment
-                contract={contract}
-                onChanged={onChanged}
-              />
-              {contract.attachmentFileName ? (
-                <ServiceContractPdfPreview contract={contract} />
-              ) : (
-                <div className='grid min-h-56 place-items-center rounded-xl border border-dashed border-[#cfd8d5] bg-[#f8faf9] p-6 text-center'>
-                  <div className='grid max-w-md gap-2'>
-                    <FileText className='mx-auto text-[#5f665f]' size={32} />
-                    <strong>Nenhum contrato anexado</strong>
-                    <InlineNote>
-                      Selecione um PDF para visualizá-lo dentro do sistema.
-                    </InlineNote>
-                  </div>
-                </div>
-              )}
-            </div>
-          </DialogContent>
-          <DialogActions sx={{ px: 3, py: 2 }}>
-            <SecondaryButton type='button' onClick={onClose}>
-              Fechar
-            </SecondaryButton>
-          </DialogActions>
-        </>
-      ) : null}
-    </Dialog>
-  )
-}
-
-function ServiceContractPdfPreview({
-  contract,
-}: {
-  contract: ServiceContract
-}) {
-  const [fileUrl, setFileUrl] = useState<string>()
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    let active = true
-    let currentUrl: string | undefined
-
-    setFileUrl(undefined)
-    setLoading(true)
-    setError('')
-
-    apiGetFile(`/service-contracts/${contract.id}/attachment`)
-      .then((file) => {
-        currentUrl = URL.createObjectURL(file)
-
-        if (active) {
-          setFileUrl(currentUrl)
-        } else {
-          URL.revokeObjectURL(currentUrl)
-          currentUrl = undefined
-        }
-      })
-      .catch((loadError: unknown) => {
-        if (active) {
-          setError(errorMessage(loadError))
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false)
-        }
-      })
-
-    return () => {
-      active = false
-
-      if (currentUrl) {
-        URL.revokeObjectURL(currentUrl)
-      }
-    }
-  }, [
-    contract.attachmentFileName,
-    contract.attachmentSize,
-    contract.attachmentUploadedAt,
-    contract.id,
-  ])
-
-  if (loading) {
-    return <Skeleton height='65vh' variant='rounded' />
-  }
-
-  if (error) {
-    return <Alert severity='error'>{error}</Alert>
-  }
-
-  if (!fileUrl) {
-    return <Alert severity='warning'>Não foi possível preparar a visualização.</Alert>
-  }
-
-  return (
-    <div className='overflow-hidden rounded-xl border border-[#dfe5e1] bg-[#f3f5f4]'>
-      <iframe
-        className='h-[65vh] min-h-[420px] w-full bg-white'
-        src={fileUrl}
-        title={`Visualização do contrato ${contract.name}`}
-      />
-    </div>
-  )
-}
-
-function ServiceContractAttachment({
-  contract,
-  onChanged,
-}: {
-  contract: ServiceContract
-  onChanged: (contractId: string) => Promise<void>
-}) {
-  const inputRef = useRef<HTMLInputElement>(null)
-  const [pendingAction, setPendingAction] = useState<'upload' | 'download'>()
-  const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
-
-  async function selectFile(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-
-    if (!file) {
-      return
-    }
-
-    setError('')
-    setSuccess('')
-
-    if (file.type && file.type !== 'application/pdf') {
-      setError('Selecione um arquivo PDF.')
-      return
-    }
-
-    if (file.size === 0 || file.size > 10 * 1024 * 1024) {
-      setError('O PDF deve ter entre 1 byte e 10 MB.')
-      return
-    }
-
-    setPendingAction('upload')
-
-    try {
-      await apiPutFile<ApiResult<ServiceContract>>(
-        `/service-contracts/${contract.id}/attachment?filename=${encodeURIComponent(file.name)}`,
-        file,
-      )
-      setSuccess(
-        contract.attachmentFileName
-          ? 'Arquivo do contrato substituído.'
-          : 'Arquivo do contrato anexado.',
-      )
-      await onChanged(contract.id)
-    } catch (uploadError) {
-      setError(errorMessage(uploadError))
-    } finally {
-      setPendingAction(undefined)
-    }
-  }
-
-  async function downloadFile() {
-    setPendingAction('download')
-    setError('')
-
-    try {
-      await downloadApiFile(
-        `/service-contracts/${contract.id}/attachment`,
-        contract.attachmentFileName ?? 'contrato.pdf',
-      )
-    } catch (downloadError) {
-      setError(errorMessage(downloadError))
-    } finally {
-      setPendingAction(undefined)
-    }
-  }
-
-  return (
-    <div className='grid gap-3'>
-      <input
-        accept='.pdf,application/pdf'
-        aria-label='Selecionar PDF do contrato'
-        hidden
-        ref={inputRef}
-        type='file'
-        onChange={selectFile}
-      />
-      {contract.attachmentFileName ? (
-        <div className='grid gap-1 rounded-lg border border-[#e4e9e5] bg-[#fbfcfb] p-3'>
-          <strong className='break-all'>{contract.attachmentFileName}</strong>
-          <InlineNote>
-            {formatFileSize(contract.attachmentSize)}
-            {contract.attachmentUploadedByUserName
-              ? ` · enviado por ${contract.attachmentUploadedByUserName}`
-              : ''}
-          </InlineNote>
-        </div>
-      ) : (
-        <InlineNote>Nenhum PDF anexado a este contrato.</InlineNote>
-      )}
-      {error ? <Alert severity='error'>{error}</Alert> : null}
-      {success ? <Alert severity='success'>{success}</Alert> : null}
-      <div className='flex flex-wrap gap-2'>
-        {contract.attachmentFileName ? (
-          <SecondaryButton
-            disabled={Boolean(pendingAction)}
-            icon={<Download size={16} />}
-            type='button'
-            onClick={downloadFile}>
-            {pendingAction === 'download' ? 'Baixando…' : 'Baixar PDF'}
-          </SecondaryButton>
-        ) : null}
-        <PrimaryButton
-          disabled={Boolean(pendingAction)}
-          icon={<Upload size={16} />}
-          type='button'
-          onClick={() => inputRef.current?.click()}>
-          {pendingAction === 'upload'
-            ? 'Enviando…'
-            : contract.attachmentFileName
-              ? 'Substituir PDF'
-              : 'Anexar PDF'}
-        </PrimaryButton>
-      </div>
-    </div>
-  )
-}
-
 function ContractStatus({ contract }: { contract: ServiceContract }) {
   const presentation = statusPresentation(contract.status)
 
